@@ -14,6 +14,7 @@ import { AssetComposer, type AssetDraft } from './AssetComposer';
 import { assetRequest, uploadLibraryAsset } from './assetClient';
 import { AssetDetailWorkspace } from './AssetDetailWorkspace';
 import { ResizablePane } from './ResizablePane';
+import type { MediaCapability } from '../../../shared/gateway';
 import './assets.css';
 export function AssetsPage({ active }: { active: boolean }) {
   const { t } = useI18n(), toast = useToast();
@@ -153,9 +154,13 @@ export function AssetsPage({ active }: { active: boolean }) {
   };
   const edit = () => {
     if (!selected || !version) return;
-    startDraft({ modality: selected.modality, prompt: version.prompt ?? '', model: version.model, parameters: version.parameters, target: { asset: selected, versionId }, references: [{ reference: { assetId: selected.id, versionId }, name: selected.name }] });
+    startDraft({ modality: selected.modality, capability: version.capability, mode: version.mode, prompt: version.prompt ?? '', model: version.model, parameters: version.parameters, target: { asset: selected, versionId }, references: [{ reference: { assetId: selected.id, versionId }, name: selected.name }] });
   };
-  const create = () => startDraft({ modality: kind === 'video' || kind === 'audio' ? kind : 'image', prompt: '', references: [] });
+  const create = () => {
+    const capability: MediaCapability = kind === 'video' ? 'video' : kind === 'music' ? 'music' : kind === 'speech' || kind === 'audio' ? 'speech' : 'image';
+    const modality = capability === 'music' || capability === 'speech' ? 'audio' : capability;
+    startDraft({ modality, capability, prompt: '', references: [] });
+  };
   const selectTask = async (task: AssetTask) => {
     const request = ++selectionRequest.current; setSelectingTask(true);
     try {
@@ -173,7 +178,7 @@ export function AssetsPage({ active }: { active: boolean }) {
           if (!assetVersion(asset, job.library.parentVersionId)) throw new Error(t('A referenced version is no longer available.'));
           target = { asset, versionId: job.library.parentVersionId };
         }
-        nextDraft = { modality: job.modality, prompt: job.prompt, model: job.model.id, parameters: job.parameters, references, target };
+        nextDraft = { modality: job.modality, capability: job.model.capability, mode: job.model.mode, prompt: job.prompt, model: job.model.id, parameters: job.parameters, references, target };
       }
       if (request !== selectionRequest.current) return;
       setDraft(nextDraft); setMode(task.mode); if (task.mode === 'agent') setAgentReferences([]); setTaskIds(current => ({ ...current, [task.mode]: task.id }));
@@ -202,7 +207,7 @@ export function AssetsPage({ active }: { active: boolean }) {
       <header className="om-assets-heading"><div><h2 className="om-title">{t(kind === 'trash' ? 'Trash' : assetKinds.find(k => k.id === kind)!.label)}</h2><p className="om-muted">{t('One library for every creation.')}</p></div><div className="om-asset-actions">{taskMenu}<button className="om-button" disabled={uploading} onClick={() => upload.current?.click()}><RemixIcon name="upload-2-line" size={16} />{t(uploading ? 'Uploading…' : 'Upload')}</button><button className="om-button" data-primary onClick={create}><RemixIcon name="add-line" size={16} />{t('AI Create')}</button></div></header>
       <div className="om-asset-mobile-types"><Select label={t('Asset types')} value={kind} onCommit={v => setKind(v as AssetKind)} options={[...assetKinds, { id: 'trash', label: 'Trash' }].map(item => ({ value: item.id, label: t(item.label) }))} /></div>
 
-      <AssetBrowserContent browser={browser} onOpen={open} onCreate={modality => { startDraft({ modality, prompt: '', references: [] }); }} />
+      <AssetBrowserContent browser={browser} onOpen={open} onCreate={capability => { const modality = capability === 'music' || capability === 'speech' ? 'audio' : capability; startDraft({ modality, capability, prompt: '', references: [] }); }} />
     </main>
     {creating && <ResizablePane className="om-creator-pane" storageKey="motion-assets-creator-width" initial={460} min={340} max={800} edge="left" label={t('Resize creator')}>{composer}</ResizablePane>}
     </>}

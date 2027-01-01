@@ -120,6 +120,26 @@ it('home stays home when another client switches the active project', async () =
   expect(navigate).toHaveBeenCalledWith('/');
   expect(writes()).toHaveLength(0);
 });
+it('deletes a project with an idempotent request and refreshes the shared catalogue', async () => {
+  const catalog = { activeId: first, projects: [{ id: first, title: 'First' }] };
+  let failDeletion = true;
+  fetcher.mockImplementation(async (_url: string, init?: RequestInit) => init?.method === 'DELETE'
+    ? failDeletion ? Response.json({ error: 'Cleanup is still pending' }, { status: 400 }) : Response.json(catalog)
+    : new URL(_url, location.origin).pathname.endsWith('/projects') ? Response.json({ activeId: second, projects: [{ id: first, title: 'First' }, { id: second, title: 'Second' }] }) : Response.json(status));
+  await mount(async () => {}, second);
+  let result: Awaited<ReturnType<typeof workspace.removeProject>>;
+  await act(async () => { result = await workspace.removeProject(first); });
+  expect(result!.error).toBe('Cleanup is still pending');
+  failDeletion = false;
+  await act(async () => { result = await workspace.removeProject(first); });
+  const deletions = fetcher.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  expect(deletions).toHaveLength(2);
+  expect(deletions[0][0]).toBe(`/motion-api/projects/${first}`);
+  expect(JSON.parse(deletions[0][1]!.body as string).requestId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(JSON.parse(deletions[1][1]!.body as string).requestId).toBe(JSON.parse(deletions[0][1]!.body as string).requestId);
+  expect(result!.catalog?.activeId).toBe(first);
+  expect(workspace.projects.map(project => project.id)).toEqual([first]);
+});
 it('an existing project page polls its own project without following another client', async () => {
   const replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {});
   fetcher.mockImplementation(async (url: string) => Response.json(url.endsWith('/projects')

@@ -28,18 +28,32 @@ export class AssetLibrary {
   private async file(relative: string) { return this.store.safePath(relative, this.root); }
   async get(id: string): Promise<LibraryAsset> {
     if (!libraryId(id)) throw new Error('ASSET_NOT_FOUND');
-    try { return JSON.parse(await readFile(await this.file(`records/${id}.json`), 'utf8')); }
+    try {
+      const asset = JSON.parse(await readFile(await this.file(`records/${id}.json`), 'utf8')) as LibraryAsset;
+      await Promise.all(asset.versions.map(async version => {
+        if (version.capability || !libraryId(version.jobId)) return;
+        try {
+          const job = JSON.parse(await readFile(path.join(this.store.directory, 'model-gateway', 'jobs', version.jobId + '.json'), 'utf8'));
+          const mode = job.id === version.jobId ? job.model?.mode : undefined;
+          if (mode !== 'text-to-audio' && mode !== 'text-to-speech') return;
+          version.mode = mode;
+          version.capability = mode === 'text-to-speech' ? 'speech' : 'music';
+        } catch { /* Older or pruned generation records keep their general audio-file classification. */ }
+      }));
+      return asset;
+    }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('ASSET_NOT_FOUND'); throw error; }
   }
   async list(input: AssetListInput = {}) {
     const { offset = 0, limit = 60 } = input;
     if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid asset pagination');
-    if (input.modality && !['image', 'video', 'audio'].includes(input.modality) || input.source && !['upload', 'generated'].includes(input.source)
+    if (input.modality && !['image', 'video', 'audio'].includes(input.modality) || input.capability && !['image', 'video', 'music', 'speech'].includes(input.capability) || input.source && !['upload', 'generated'].includes(input.source)
       || input.sort && !['newest', 'oldest', 'name'].includes(input.sort) || input.query && (typeof input.query !== 'string' || input.query.length > 200)) throw new Error('Invalid asset filter');
     const names = await readdir(await this.file('records')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
     const query = input.query?.trim().toLocaleLowerCase();
     const all = (await Promise.all(names.filter(name => name.endsWith('.json') && libraryId(name.slice(0, -5))).map(name => this.get(name.slice(0, -5)))))
       .filter(asset => Boolean(asset.trashedAt) === Boolean(input.trash) && (!input.modality || asset.modality === input.modality)
+        && (!input.capability || (assetVersion(asset)?.capability ?? asset.modality) === input.capability)
         && (!input.source || assetVersion(asset)?.source === input.source) && (!query || `${asset.name} ${asset.versions.map(v => `${v.prompt ?? ''} ${v.model ?? ''}`).join(' ')}`.toLocaleLowerCase().includes(query)))
       .sort((a, b) => input.sort === 'name' ? a.name.localeCompare(b.name) : input.sort === 'oldest' ? a.updatedAt - b.updatedAt : b.updatedAt - a.updatedAt);
     return { assets: all.slice(offset, offset + limit), total: all.length, nextOffset: offset + limit < all.length ? offset + limit : null };

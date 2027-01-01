@@ -55,7 +55,7 @@ try {
     await page.click('.om-mcp-tool-details summary');
     await page.waitForFunction(() => document.querySelector('.om-mcp-tool-list')?.innerText.includes('openmotion_assets_use'));
     const toolNames = await page.$$eval('.om-mcp-tool-list code', nodes => nodes.map(node => node.textContent));
-    assert.equal(toolNames.length, 14); assert.ok(toolNames.includes('openmotion_assets'));
+    assert.equal(toolNames.length, 15); assert.ok(toolNames.includes('openmotion_assets'));
     const compatibility = await page.$$eval('.om-mcp-tool-list code', nodes => nodes.find(node => node.textContent === 'openmotion_assets').parentElement.textContent);
     assert.ok(compatibility.includes(language === 'zh-CN' ? '九项' : 'nine'), 'Onboarding must distinguish the original compatibility schema');
     await page.$eval('.om-mcp-tool-details', node => node.scrollIntoView({ block: 'start' }));

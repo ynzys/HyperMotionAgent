@@ -6,6 +6,7 @@ import { ConnectionDialog } from './ConnectionDialog';
 import { MotionIcon } from './icons';
 import { RemixIcon } from '../icons/RemixIcons';
 import { navigateWorkspace, useWorkspace } from './useWorkspace';
+import { projectHref } from './workspaceRouting';
 import { Tooltip } from '../components/ui/Tooltip';
 import { Dialog } from '@base-ui/react/dialog';
 import { StudioToast } from '../components/StudioToast';
@@ -23,6 +24,7 @@ import { readWorkspacePage, workspacePageHref, type WorkspacePage } from './work
 import { WORKSPACE_LOCATION_CHANGED, writeWorkspaceHistory } from '../utils/workspaceHistory';
 import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
+import { SettingsDialog } from './settingsPrimitives';
 
 // Settings shares the model-picker dependencies. Keep it in the loaded shell so
 // an open editor never requests a removed Settings chunk after a local rebuild.
@@ -151,17 +153,17 @@ export function WorkspaceFrame({ children, waitForSaves, projectId, sessionId, b
         active={!settings && !assetsOpen} expanded={sidebarOpen && !settings && !assetsOpen && !navigationCollapsed}
         previewEnabled={!narrow && !sidebarOpen && !settings && !assetsOpen && !navigationCollapsed && !connectionsOpen}
         onToggle={toggleHome}>
-        {close => <WorkspaceSidebar currentId={projectId} close={close} expand={() => { close(); toggleSidebar(); }} onNavigate={close} query={projectQuery} setQuery={setProjectQuery} />}
+        {close => <WorkspaceSidebar currentId={projectId} close={close} expand={() => { close(); toggleSidebar(); }} onNavigate={close} query={projectQuery} setQuery={setProjectQuery} notify={(message, tone) => { navigationToast.showToast(message, tone, 'feedback'); }} navigate={navigate} />}
       </WorkspaceHomeButton>} />
       <div className="motion-workspace">
       <Dialog.Portal>
         <Dialog.Backdrop className="hf-overlay-backdrop motion-sidebar-backdrop" />
         <Dialog.Popup id="om-project-navigation" className="motion-sidebar-drawer" aria-label={t('Project list')} onKeyDown={event => event.stopPropagation()}>
-          <WorkspaceSidebar currentId={projectId} close={() => setSidebarOpen(false)} query={projectQuery} setQuery={setProjectQuery} />
+          <WorkspaceSidebar currentId={projectId} close={() => setSidebarOpen(false)} query={projectQuery} setQuery={setProjectQuery} notify={(message, tone) => { navigationToast.showToast(message, tone, 'feedback'); }} navigate={navigate} />
         </Dialog.Popup>
       </Dialog.Portal>
       {!narrow && !settings && !assetsOpen && <div id="om-project-navigation" className="om-project-navigation om-collapsible" data-collapsed={!sidebarOpen || navigationCollapsed} aria-hidden={!sidebarOpen || navigationCollapsed} inert={!sidebarOpen || navigationCollapsed}>
-        <WorkspaceSidebar currentId={projectId} close={() => setSidebarOpen(false)} query={projectQuery} setQuery={setProjectQuery} />
+        <WorkspaceSidebar currentId={projectId} close={() => setSidebarOpen(false)} query={projectQuery} setQuery={setProjectQuery} notify={(message, tone) => { navigationToast.showToast(message, tone, 'feedback'); }} navigate={navigate} />
       </div>}
       <div className="motion-workspace-content" hidden={Boolean(settings) || assetsOpen} inert={Boolean(settings) || assetsOpen}>
         {visibleNotice && (workspace.error && workspace.errorSource === 'connection' && isConnectionFailure(notice)
@@ -184,12 +186,14 @@ export function WorkspaceFrame({ children, waitForSaves, projectId, sessionId, b
   </WorkspaceChromeContext.Provider>;
 }
 
-function WorkspaceSidebar({ currentId, close, expand, query, setQuery, onNavigate }: {
+function WorkspaceSidebar({ currentId, close, expand, query, setQuery, onNavigate, notify, navigate }: {
   currentId?: string; close: () => void; expand?: () => void; query: string; setQuery: (query: string) => void; onNavigate?: () => void;
+  notify: (message: string, tone: 'info' | 'error') => void; navigate: (url: string, replace?: boolean) => void;
 }) {
   const { t } = useI18n();
   const { workspace, switchingDisabled } = useWorkspaceChrome();
   const projects = workspace.projects;
+  const [deleting, setDeleting] = useState<{ id: string; title: string } | null>(null);
   const filtered = projects.filter(project => project.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const loadingProjects = !workspace.status && !workspace.error && projects.length === 0;
   return <aside className="motion-sidebar" aria-label={t('Workspace navigation')}>
@@ -216,16 +220,32 @@ function WorkspaceSidebar({ currentId, close, expand, query, setQuery, onNavigat
         <Skeleton style={{ width, height: 'var(--motion-space-16)' }} />
       </div>)}
       {workspace.status && !filtered.length && <p className="motion-session-empty">{t(query ? 'No matching projects' : 'Create a project with your Agent to start editing.')}</p>}
-      {filtered.map(project => <button key={project.id} className="motion-session" aria-current={currentId === project.id ? 'page' : undefined}
-        title={project.title} disabled={switchingDisabled} onClick={event => {
+      {filtered.map(project => <div key={project.id} className="motion-session-row" aria-current={currentId === project.id ? 'page' : undefined}>
+        <button className="motion-session motion-session-open" title={project.title} disabled={switchingDisabled} onClick={event => {
           if (project.id === currentId) return;
           void trackMotion('ui_click', { page_name: 'studio', area: 'workspace', element: 'open_project', interaction_method: event.detail === 0 ? 'keyboard' : 'pointer' });
           void workspace.open('projects', project.id);
           onNavigate?.();
         }}>
         <span className="motion-session-dot" aria-hidden="true" /><span><strong>{project.title}</strong></span>
-      </button>)}
+        </button>
+        <Tooltip label={t(projects.length <= 1 ? 'At least one project must remain' : 'Delete project')}><button type="button" className="motion-icon-button motion-session-delete" aria-label={t(projects.length <= 1 ? 'At least one project must remain' : 'Delete project')} title={t(projects.length <= 1 ? 'At least one project must remain' : 'Delete project')} disabled={switchingDisabled || projects.length <= 1} onClick={() => setDeleting(project)}><RemixIcon name="delete-bin-line" size={16} /></button></Tooltip>
+      </div>)}
     </nav>
+    {deleting && <SettingsDialog title={t('Delete project')} onClose={() => setDeleting(null)}>
+      <div className="om-settings-section"><p className="om-muted">{t('Delete project confirmation', { title: deleting.title })}</p>
+        <div className="om-settings-actions"><button type="button" className="om-button" onClick={() => setDeleting(null)}>{t('Cancel')}</button>
+          <button type="button" className="om-button" data-primary disabled={workspace.busy} onClick={() => {
+            void workspace.removeProject(deleting.id).then(result => {
+              if (!result.catalog) { notify(result.error || t('Could not delete project'), 'error'); return; }
+              const removedCurrent = deleting.id === currentId;
+              setDeleting(null);
+              notify(t('Project deleted'), 'info');
+              if (removedCurrent) navigate(projectHref(result.catalog.activeId), true);
+            });
+          }}>{t('Delete project')}</button></div>
+      </div>
+    </SettingsDialog>}
   </aside>;
 }
 

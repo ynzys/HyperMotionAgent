@@ -100,6 +100,38 @@ try {
     assert(await page.$('.om-settings-dialog'));
     await clickText('.om-dialog-actions button', 'Cancel'); await page.waitForSelector('.om-settings-dialog', { hidden: true });
   };
+  const proxyControls = async theme => {
+    const chooseProvider = async label => {
+      const provider = await page.waitForFunction(label => [...document.querySelectorAll('.om-provider-item-name')]
+        .find(node => node.firstChild?.textContent === label), {}, label);
+      await provider.asElement().click();
+      await provider.dispose();
+    };
+    await chooseProvider('Google Gemini Media');
+    const control = '[aria-label="Network mode"]';
+    await page.waitForSelector(control, { visible: true });
+    await page.click(control);
+    await page.waitForSelector('[role=option]');
+    await noOverflow();
+    await shot('provider-network-mode-' + theme);
+    await clickText('[role=option]', theme === 'light' ? 'Custom proxy' : 'Direct connection');
+    if (theme !== 'light') await page.click(control);
+    if (theme !== 'light') await clickText('[role=option]', 'Custom proxy');
+    await page.waitForSelector('[aria-label="Proxy address"]', { visible: true });
+    await noOverflow();
+    if (theme === 'light') assert(await page.$$eval('.om-settings-actions button', nodes =>
+      nodes.some(node => node.textContent.trim() === 'Save settings' && node.disabled)));
+    if (theme === 'light') {
+      await page.type('[aria-label="Proxy address"]', 'http://127.0.0.1:7890');
+      await clickText('.om-provider-detail button', 'Save settings');
+      await page.waitForFunction(async () => {
+        const { providers } = await (await fetch('/motion-api/settings/providers')).json();
+        return providers.some(provider => provider.id === 'gemini-media' && provider.proxyUrl === 'http://127.0.0.1:7890');
+      });
+    }
+    await chooseProvider('Qwen Cloud');
+    await page.waitForFunction(control => document.querySelector(control)?.textContent.includes('Direct connection'), {}, control);
+  };
   await page.waitForSelector('.om-app-rail');
   await page.waitForSelector('[data-studio-control="playback"]:not(:disabled)', { visible: true });
   await page.click('[data-studio-control="playback"]');
@@ -117,6 +149,12 @@ try {
   });
   assert.equal(await page.$$eval('.om-provider-item', nodes => nodes.length), listedProviders.length);
   assert(listedProviders.includes('fal') && !listedProviders.includes('deepseek'));
+  await proxyControls('light');
+  await settings('Appearance'); await clickText('.om-theme-choice', 'Dark');
+  await page.waitForFunction(() => document.documentElement.dataset.theme !== 'paper');
+  await settings('Model providers');
+  await proxyControls('dark');
+  await settings('Appearance'); await clickText('.om-theme-choice', 'Light');
   await directoryRecovery('light');
   await page.click('[aria-label="Filter providers"]'); await page.waitForSelector('[role=menu]');
   await shot('provider-filter-light'); await clickText('[role=menuitemradio]', 'Multimodal');

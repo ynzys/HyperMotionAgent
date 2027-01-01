@@ -1,4 +1,5 @@
 import type { Model } from './gateway.ts';
+import { validateLocalComposition } from './local-composition.ts';
 
 export type GenerationOption = {
   key: string; label: string; kind: 'choice' | 'number' | 'boolean' | 'text';
@@ -11,6 +12,28 @@ const choice = (key: string, label: string, values: (string | number)[], value?:
 const number = (key: string, label: string, value?: number, min?: number, max?: number, step = 1): GenerationOption => ({ key, label, kind: 'number', default: value, min, max, step });
 const toggle = (key: string, label: string, value = false): GenerationOption => ({ key, label, kind: 'boolean', default: value });
 const text = (key: string, label: string, required = false): GenerationOption => ({ key, label, kind: 'text', required });
+export const localMusicPresets = {
+  galactic: { label: 'Galactic · Space Disco · 108 BPM' },
+  'dark-fantasy': { label: 'Dark Fantasy · Cinematic Orchestra · 72 BPM' },
+  'bound-soul': { label: 'Bound Soul · Chopped Soul · 94 BPM' },
+  symphony: { label: 'Symphony · Classical Orchestra · 132 BPM' },
+  'soviet-march': { label: 'March · Brass and Percussion · 104 BPM' },
+} as const;
+export type LocalMusicStyle = keyof typeof localMusicPresets;
+export const localAudioDefaults = { style: 'galactic', duration: 30 } as const;
+export const localMusicEndpoint = 'local-audio:ambient-music';
+const previousStyles = new Map<string, LocalMusicStyle>([
+  ['opening-launch', 'galactic'], ['tech-pulse', 'galactic'], ['product-walkthrough', 'bound-soul'],
+  ['data-flow', 'galactic'], ['watershed-light', 'symphony'], ['precision-manufacturing', 'galactic'],
+  ['critical-moment', 'dark-fantasy'], ['together-in-warmth', 'bound-soul'], ['new-year-cheer', 'soviet-march'],
+  ['closing-thanks', 'symphony'], ['calm', 'symphony'], ['warm', 'bound-soul'], ['bright', 'galactic'],
+]);
+
+export function localMusicStyle(value: unknown): LocalMusicStyle {
+  if (typeof value !== 'string') return localAudioDefaults.style;
+  if (Object.hasOwn(localMusicPresets, value)) return value as LocalMusicStyle;
+  return previousStyles.get(value) ?? localAudioDefaults.style;
+}
 
 /** Exact endpoint profiles, checked 2026-11-15. Sources: docs/generation-options.md.
  * An unknown catalogue model deliberately gets no guessed schema. */
@@ -21,6 +44,12 @@ export function generationOptions(model: Model): GenerationOptions | undefined {
     choice('background', 'Background', ['opaque', 'transparent']),
   ] };
   let fields: GenerationOption[] | undefined;
+  if (endpoint === localMusicEndpoint) fields = [
+    choice('composition_mode', 'Composition mode', ['preset', 'custom'], 'preset'),
+    { ...choice('style', 'Music style', [], localAudioDefaults.style), choices: Object.entries(localMusicPresets)
+      .map(([value, preset]) => ({ value, label: preset.label })) },
+    number('duration', 'Duration (seconds)', localAudioDefaults.duration, 5, 120, 0.1),
+  ];
   if (endpoint === 'atlascloud:google/nano-banana-2/text-to-image' && model.modality === 'image') fields = [
     choice('aspect_ratio', 'Aspect ratio', ['1:1', '3:2', '2:3', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'], undefined, 'ratio'),
     choice('resolution', 'Resolution', ['1k', '2k', '4k']), choice('output_format', 'Output format', ['default', 'png', 'jpeg']),
@@ -56,6 +85,9 @@ export function generationOptions(model: Model): GenerationOptions | undefined {
 
 /** Validate maintained fields; preserve the advanced provider-native escape hatch. */
 export function validateGenerationOptions(model: Model, parameters: Record<string, unknown>) {
+  if (`${model.provider}:${model.modelId}` === localMusicEndpoint && (parameters.composition_mode === 'custom' || parameters.compositionMode === 'custom')) {
+    validateLocalComposition(parameters.composition);
+  }
   for (const field of generationOptions(model)?.fields ?? []) {
     const value = parameters[field.key];
     if (value === undefined) { if (field.required) throw new Error(`${field.label} is required`); continue; }

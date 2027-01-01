@@ -1,11 +1,11 @@
 import type { AssetChat } from '../../../shared/asset-chat';
-import type { GenerationJob, Modality } from '../../../shared/gateway';
+import { mediaCapability, type GenerationJob, type MediaCapability } from '../../../shared/gateway';
 
 export type AssetTaskMode = 'direct' | 'agent';
 export type AssetChatSummary = Pick<AssetChat, 'id' | 'title' | 'state' | 'updatedAt'>;
 export interface AssetTask {
   key: string; id: string; mode: AssetTaskMode; title: string; updatedAt: number;
-  state: GenerationJob['state'] | 'idle' | 'waiting'; tone: Modality | 'agent';
+  state: GenerationJob['state'] | 'idle' | 'waiting'; tone: MediaCapability | 'audio' | 'agent';
   detail: string; jobs: GenerationJob[];
 }
 
@@ -21,7 +21,7 @@ export function assetTasks(jobs: GenerationJob[], conversations: AssetChatSummar
     const chatId = job.library?.conversationId;
     if (chatId) { agentJobs.set(chatId, [...(agentJobs.get(chatId) ?? []), job]); continue; }
     tasks.push({ key: `direct:${job.id}`, id: job.id, mode: 'direct', title: job.prompt, updatedAt: job.updatedAt,
-      state: job.state, tone: job.modality, detail: job.model.label, jobs: [job] });
+      state: job.state, tone: mediaCapability(job.model), detail: job.model.label, jobs: [job] });
   }
   const chats = new Map(conversations.map(chat => [chat.id, chat]));
   // Keep discoverable jobs even when their conversation falls outside the recent-chat page.

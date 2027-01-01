@@ -15,6 +15,7 @@ const inputs: Record<string, object> = {
   openmotion_list_templates: {},
   openmotion_get_template: { templateId: 'decision-tree' },
   openmotion_create_project: { requestId: 'create', projectType: 'natural_language', title: 'WebMCP', requirements: 'Silent test' },
+  openmotion_delete_project: { projectId, requestId: 'delete' },
   openmotion_open_preview: { projectId },
   openmotion_import_assets: { projectId, requestId: 'import', items: [{ itemId: 'one', sourcePath: '/tmp/asset.png' }] },
   openmotion_get_project: { projectId },
@@ -25,11 +26,11 @@ const inputs: Record<string, object> = {
   openmotion_export_cancel: { projectId, requestId: 'cancel', jobId: 'job' },
 };
 
-test('all fourteen registered domain names reuse public schemas and forward unchanged inputs and results', async () => {
+test('all fifteen registered domain names reuse public schemas and forward unchanged inputs and results', async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   const result = { projectId, previewHandoff: { state: 'pending' }, nested: { value: 42 } };
   const tools = buildOpenMotionWebMcpTools(async (url, init) => { calls.push({ url, init }); return Response.json(result); });
-  assert.equal(tools.length, 14);
+  assert.equal(tools.length, 15);
   assert.deepEqual(tools.map(tool => tool.name).sort(), Object.keys(inputs).sort());
   for (const [i, tool] of tools.entries()) {
     assert.equal(tool.inputSchema, phase1Tools[i].inputSchema);
@@ -114,4 +115,8 @@ test('WebMCP calls share HTTP project history, request deduplication and stale-w
   const history = await call('openmotion_list_versions', { projectId: created.projectId });
   assert.equal(history.versions.length, 3);
   assert.ok(history.versions.some((v: any) => v.versionId === saved.version.versionId));
+  const removed = await call('openmotion_delete_project', { projectId: created.projectId, requestId: 'delete-webmcp' });
+  assert.equal(removed.deleted, true);
+  const retriedRemoval = await call('openmotion_delete_project', { projectId: created.projectId, requestId: 'delete-webmcp' });
+  assert.equal(retriedRemoval.replayed, true);
 }, false));

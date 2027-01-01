@@ -36,7 +36,7 @@ export function AssetTaskHistory({ tasks, selectedKey, loading, error, onRetry, 
     <div className="om-task-history-list" aria-label={t('Tasks')} aria-busy={loading}>
       {!visible.length && <p className="om-muted om-task-history-empty">{t(loading ? 'Loading tasks…' : query || filter !== 'all' ? 'No matching tasks' : 'Your creative tasks will appear here.')}</p>}
       {visible.map(task => <button className="om-nav-item om-task-item" key={task.key} data-state={task.state} aria-current={task.key === selectedKey ? 'true' : undefined} onClick={() => { setOpen(false); onSelect(task); }}>
-        <span className="om-creation-icon" data-tone={task.tone}><RemixIcon name={task.mode === 'agent' ? 'chat-1-line' : creationKinds.find(kind => kind.id === task.tone)!.icon} size={17} /></span>
+        <span className="om-creation-icon" data-tone={task.tone === 'music' || task.tone === 'speech' ? 'audio' : task.tone}><RemixIcon name={task.mode === 'agent' ? 'chat-1-line' : creationKinds.find(kind => kind.id === task.tone)?.icon ?? 'music-2-line'} size={17} /></span>
         <span className="om-task-item-copy"><strong title={task.title}>{task.title}</strong><span><span className="om-task-state"><RemixIcon name={taskStateIcon(task)} size={12} />{t(taskStateLabel(task))}</span><span className="om-task-item-detail">{task.mode === 'agent' ? t(task.detail) : task.detail}</span></span></span>
         <span className="om-task-item-end"><time dateTime={new Date(task.updatedAt).toISOString()}>{formatDate(task.updatedAt, { month: 'short', day: 'numeric' })}</time>{task.key === selectedKey ? <RemixIcon name="check-line" size={14} /> : <RemixIcon name="arrow-right-up-line" size={13} />}</span>
       </button>)}

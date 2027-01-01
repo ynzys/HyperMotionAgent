@@ -42,6 +42,7 @@ export function useWorkspace(waitForSaves: () => Promise<void>, projectId?: stri
   const [checkingConnection, setCheckingConnection] = useState(false);
   const retryConnection = useCallback(() => { setCheckingConnection(true); setConnectionCheck(value => value + 1); }, []);
   const acting = useRef(false);
+  const deletionRequests = useRef(new Map<string, string>());
   const pendingSession = useRef<{ key: string; id: string } | null>(null);
   useEffect(() => {
     acting.current = false;
@@ -186,6 +187,20 @@ export function useWorkspace(waitForSaves: () => Promise<void>, projectId?: stri
     finally { acting.current = false; setBusy(false); }
   }, [updateCatalog]);
   const rename = useCallback((id: string, title: string) => renameItem(id, title, 'projects'), [renameItem]);
+  const removeProject = useCallback(async (id: string): Promise<{ catalog?: ProjectCatalog; error?: string }> => {
+    if (acting.current) return { error: t('Working…') };
+    acting.current = true; setBusy(true); setError('');
+    try {
+      await waitForSaves();
+      const requestId = deletionRequests.current.get(id) ?? crypto.randomUUID();
+      deletionRequests.current.set(id, requestId);
+      const catalog = await motionApi<ProjectCatalog>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE', ...jsonBody({ requestId }) });
+      updateCatalog(catalog);
+      deletionRequests.current.delete(id);
+      return { catalog };
+    } catch (err) { return { error: (err as Error).message }; }
+    finally { acting.current = false; setBusy(false); }
+  }, [updateCatalog, t, waitForSaves]);
   const renameSession = useCallback((id: string, title: string) => renameItem(id, title, 'sessions'), [renameItem]);
-  return { projects: displayedProjects, sessions, session: sessions.find(item => item.id === sessionId), status, busy, navigationError, error: error || connectionError, errorSource: error ? 'operation' as const : 'connection' as const, checkingConnection, retryConnection, open, create, home, rename, startSession, openSession, createArtifact, renameSession, clearError: () => { setError(''); setConnectionError(''); } };
+  return { projects: displayedProjects, sessions, session: sessions.find(item => item.id === sessionId), status, busy, navigationError, error: error || connectionError, errorSource: error ? 'operation' as const : 'connection' as const, checkingConnection, retryConnection, open, create, home, rename, removeProject, startSession, openSession, createArtifact, renameSession, clearError: () => { setError(''); setConnectionError(''); } };
 }

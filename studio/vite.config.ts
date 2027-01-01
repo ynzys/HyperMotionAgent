@@ -10,6 +10,15 @@ const local = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 
 export default defineConfig({
   root: local('./'),
+  server: {
+    port: Number(process.env.MOTION_DEV_STUDIO_PORT || 4173),
+    strictPort: true,
+    proxy: {
+      '/motion-api': { target: process.env.MOTION_DEV_BACKEND_URL || 'http://127.0.0.1:4174', changeOrigin: false, ws: true },
+      '/design-api': { target: process.env.MOTION_DEV_BACKEND_URL || 'http://127.0.0.1:4174', changeOrigin: false, ws: true },
+      '/api': { target: process.env.MOTION_DEV_BACKEND_URL || 'http://127.0.0.1:4174', changeOrigin: false, ws: true },
+    },
+  },
   plugins: [react(), tailwindcss(), {
     name: 'openmotion-design-system',
     configureServer(server) {

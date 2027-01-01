@@ -41,3 +41,9 @@ it('searches model labels and exposes recovery without losing existing tasks', a
   expect(document.querySelectorAll('.om-task-item')).toHaveLength(1);
   expect(document.querySelector('.om-task-item')?.textContent).toContain('Paint the forest');
 });
+it('renders historical audio tasks alongside music and speech tasks', async () => {
+  const audioTasks = (['audio', 'music', 'speech'] as const).map(tone => ({ ...tasks[0], key: tone, title: tone, tone }));
+  await act(async () => root.render(<AssetTaskHistory tasks={audioTasks} loading={false} onRetry={retry} onSelect={select} trigger={<button>Tasks</button>} />));
+  await click(button('Tasks'));
+  expect([...document.querySelectorAll('.om-task-item strong')].map(node => node.textContent)).toEqual(['audio', 'music', 'speech']);
+});

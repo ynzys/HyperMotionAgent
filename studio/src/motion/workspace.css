@@ -28,6 +28,13 @@
 .motion-session-search input, .motion-template-search input { background: transparent; border: 0; color: var(--motion-text); width: 100%; min-width: 0; font-size: var(--motion-text-sm); outline-offset: 4px; }
 .motion-session-list { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; gap: 4px; }
 .motion-session { flex-shrink: 0; }
+.motion-session-row { display: flex; align-items: center; min-height: 38px; border-radius: var(--motion-radius-step-7); }
+.motion-session-row:hover { background: var(--motion-hover); }
+.motion-session-open { flex: 1; min-width: 0; }
+.motion-session-row .motion-session-delete { flex: 0 0 auto; opacity: 0; }
+.motion-session-row:hover .motion-session-delete, .motion-session-row:focus-within .motion-session-delete { opacity: 1; }
+.motion-session-delete:disabled { opacity: .35; }
+@media (max-width: 999px) { .motion-session-row .motion-session-delete:not(:disabled) { opacity: 1; } }
 .motion-session-dot { width: 5px; height: 5px; flex: 0 0 5px; border-radius: 50%; background: currentColor; }
 .motion-session > span { min-width: 0; }
 .motion-session strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--motion-text-sm); font-weight: var(--motion-weight-medium); }

@@ -59,7 +59,7 @@ test('unrelated services and mismatched versions or data directories are left in
   mock.occupied.set(port + 1, { kind: 'motion', health: { service: 'motion-preview', protocol: 2, version: '0.3.1', dataDirectory: store.directory, ffmpeg: true, ready: true } });
   mock.occupied.set(port + 2, { kind: 'motion', health: { service: 'motion-preview', protocol: 2, version: VERSION, dataDirectory: '/other', ffmpeg: true, ready: true } });
   const result = await openPreview(store, mock.environment);
-  assert.equal(result.previewUrl, `http://localhost:${port + 3}`); assert.deepEqual(mock.stops, []);
+  assert.equal(result.previewUrl, `http://127.0.0.1:${port + 3}`); assert.deepEqual(mock.stops, []);
 }));
 test('a phase1 call reuses compatible stable and prerelease backends without restarting them', async t => {
   for (const version of ['0.6.4', '0.6.4-test.8']) await t.test(version, () => fixture(async store => {
@@ -68,7 +68,7 @@ test('a phase1 call reuses compatible stable and prerelease backends without res
       dataDirectory: store.directory, ffmpeg: true, ready: true, mcp: { protocol: 1, tools: ['openmotion_export_request'] } } });
     const before = await store.get();
     const result = await ensureService(store, mock.environment, 'openmotion_export_request');
-    assert.equal(result.previewUrl, `http://localhost:${port}`);
+    assert.equal(result.previewUrl, `http://127.0.0.1:${port}`);
     assert.equal(result.reused, true);
     assert.deepEqual(mock.launches, []); assert.deepEqual(mock.stops, []);
     assert.deepEqual(await store.get(), before);
@@ -81,7 +81,7 @@ test('phase1 port discovery leaves unrelated services and other workspaces intac
   const changes = [{ dataDirectory: '/other' }, { service: 'unrelated-service' }];
   changes.forEach((change, i) => mock.occupied.set(port + i, { kind: 'motion', health: { ...health, ...change } }));
   const result = await ensureService(store, mock.environment, 'openmotion_export_request');
-  assert.equal(result.previewUrl, `http://localhost:${port + changes.length}`);
+  assert.equal(result.previewUrl, `http://127.0.0.1:${port + changes.length}`);
   assert.deepEqual(mock.stops, []);
 }, false));
 test('phase1 port discovery refuses an incompatible same-workspace authority without launching another', async t => {
@@ -144,7 +144,7 @@ test('failed startup stops only the process it launched and releases the startup
 test('stale registration and a child that never becomes ready cannot claim success', () => fixture(async store => {
   const port = Number(process.env.PORT || 4173), mock = runtime(store);
   await writeFile(path.join(store.directory, 'preview.json'), JSON.stringify({ port })); mock.occupied.set(port, { kind: 'busy' });
-  assert.equal((await openPreview(store, mock.environment)).previewUrl, `http://localhost:${port + 1}`);
+  assert.equal((await openPreview(store, mock.environment)).previewUrl, `http://127.0.0.1:${port + 1}`);
   const failed = runtime(store);
   failed.environment.launch = async p => ({ alive: () => true, error: () => '', stop: () => { failed.stops.push(p); } });
   await assert.rejects(openPreview(store, failed.environment), /启动超时/); assert.equal(failed.stops.length, 1);

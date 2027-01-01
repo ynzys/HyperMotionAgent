@@ -13,20 +13,35 @@ The provider management list hides connections whose declared capabilities and s
 | Connection | Configuration and discovery | Executable media |
 | --- | --- | --- |
 | fal.ai, Atlas Cloud, WaveSpeedAI | Existing keys, model catalogues and references | Their existing image/video/audio adapters |
+| Volcengine, Qwen Cloud, MiniMax Media and Google Gemini Media | Dedicated API-key entries, maintained references and built-in model examples; Volcengine, Qwen Cloud and MiniMax allow regional API origins. MiniMax defaults to its domestic API host. | Native image, video, music and speech capabilities through the shared Model Gateway. Music and speech are separate model types and defaults, and both save audio files. Model access and provider-specific parameters remain account-dependent |
+
 | OpenDesign Cloud | Separate workspace key and public HTTPS gateway origin | Existing image/video/speech contract |
 | OpenAI-compatible API | Versioned base URL, Bearer key, `/models` or manual entries | `/images/generations` and binary `/audio/speech`; voice required for speech |
 | Anthropic / Google Gemini API | Provider-specific catalogue auth and pagination | Catalogue/default configuration only; no generic media adapter |
 | OpenDesign account | Browser authorization, subscription/balance, remote language/media catalogues | Connector image/video/speech/music tasks; one-image editing where the account's image model supports edits |
 | Local Codex | Existing CLI installation/login/capability detection | Existing native image capability |
+| Local Audio | Built-in and enabled by default, with an optional music default | Ambient Music uses five OpenMusic composition presets to synthesize instrumental WAV files offline. Choose a preset and requested duration. Preset tempo and arrangement are fixed, and output duration fits complete musical bars. See the [provider guide](../skills/openmotion-production/references/media-providers/local-audio.md) |
 | Dedicated OAuth, cloud IAM or local-network services | Presets are visible with a dedicated-integration notice | Not implied by a preset; no unimplemented login or local API is presented as working |
+
+Volcengine, Qwen Cloud, MiniMax Media and Google Gemini Media expose **Test connection** in Model providers. It reads each provider's model catalogue with the supplied key and origin without submitting media generation. A successful catalogue read confirms access to that endpoint; it does not verify generation permission, model entitlement or quota.
 
 Language, embedding and reranker defaults are saved for Agent integrations; this change does not create a conversational Agent runner. The public media Tool accepts the original dedicated provider IDs, `account`, and registered compatible IDs. Its inspect action returns reference URIs; references explain exact supported operations. Existing tasks remain project-bound and idempotent. Configured media defaults fail explicitly if unavailable, without silently selecting another paid provider.
 
 Custom base URLs must be public HTTPS and retain path prefixes. DNS is pinned and checked before credentialed requests, and authenticated redirects are rejected. Changing the API origin requires entering a replacement key. Compatible jobs capture a connection revision and fail before submission if the key, endpoint or protocol changes, or the model is disabled/removed. Removing a provider clears its saved key and models without removing existing project media. A stale media default remains visibly unavailable until explicitly reset or replaced.
 
-Model editing includes display name, group, type, reasoning/tool capabilities, vision/audio/video inputs, context window and maximum input/output token counts. Token presets fill exact numeric values; manual values are accepted. Token limits describe provider capabilities and do not change upstream quotas. Changing a compatible model's type makes its local definition manual so future catalogue sync retains the correction. Metadata overrides survive refresh, and clearing a token limit is explicit.
+Model editing includes display name, group, type, reasoning/tool capabilities, vision/audio/video inputs, context window and maximum input/output token counts. Media model types include image, video, music and speech. Music and speech both generate audio files but have separate filters and default models. Token presets fill exact numeric values; manual values are accepted. Token limits describe provider capabilities and do not change upstream quotas. Changing a compatible model's type makes its local definition manual so future catalogue sync retains the correction. Metadata overrides survive refresh, and clearing a token limit is explicit.
 
 Default request parameters are JSON objects validated before saving; reserved identity, prompt and credential fields are rejected. Dedicated, compatible, account and Codex media paths merge saved defaults with per-request parameters, with request values taking precedence. Existing adapter validation and protocol restrictions still apply. Language metadata is saved for integrations and does not override an external CLI Agent's parameters. Local Agent download, sign-in, model selection and default selection use the separate [Local Agents](local-agents.md) flow.
+
+## Provider network mode
+
+In **Settings → Model providers**, choose a network mode for Google Gemini Media, Qwen Cloud, Volcengine or MiniMax Media. Gemini defaults to **System proxy**. The other three default to **Direct connection**.
+
+- **System proxy** reads the server environment's proxy and bypass settings (`HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lowercase forms). Windows also checks the current account's system proxy when no environment proxy is configured. If neither applies, the request goes directly. On macOS and Linux, supply system-mode proxy settings in the server environment.
+- **Direct connection** ignores proxy settings for this provider.
+- **Custom proxy** uses the entered HTTP or HTTPS proxy origin, such as `http://127.0.0.1:7890`. The address must omit credentials and a path.
+
+**Test connection** checks the model-list endpoint with the settings shown in the form. **Save settings** applies the mode to subsequent Studio and MCP jobs. Each running job keeps the same mode for submission, polling and output downloads.
 
 ## Account and subscription
 

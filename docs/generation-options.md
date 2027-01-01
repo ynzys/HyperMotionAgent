@@ -11,6 +11,7 @@ Checked on 2026-11-15 against the following official endpoint schemas and curren
 | Exact endpoint | Quick controls | Source |
 | --- | --- | --- |
 | `codex:image-generation` | Requested aspect ratio and background, delivered as prompt preferences | `gateway/agents.ts`, `gateway/service.ts` |
+| `local-audio:ambient-music` | Five OpenMusic composition presets, requested duration, or a validated custom composition object | [Local Audio guide](../skills/openmotion-production/references/media-providers/local-audio.md) |
 | `atlascloud:google/nano-banana-2/text-to-image` | Aspect ratio, resolution, format, thinking level, web search, seed | [Atlas schema](https://www.atlascloud.ai/docs/more-models/google/nano-banana-2-text-to-image/generateImage) |
 | `atlascloud:bytedance/seedance-2.0/text-to-video` | Ratio, resolution, integer duration, audio, bitrate, seed | [Atlas schema](https://www.atlascloud.ai/docs/more-models/bytedance/seedance-2.0-text-to-video/generateVideo) |
 | `atlascloud:suno/chirp-v4` | Instrumental-only and vocal gender; prompt remains an inspiration brief | [Atlas schema](https://www.atlascloud.ai/docs/more-models/suno/chirp-v4/generateAudio) |

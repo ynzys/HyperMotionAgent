@@ -1,22 +1,28 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod } from 'node:fs/promises';
 import path from 'node:path';
-import { isGatewayProvider, isMediaProvider, providerRegistry, registeredProvider } from '../shared/provider-registry.ts';
-import { modelKinds, publicProviderConnection, type DirectoryModel, type ModelKind, type ModelMetadata, type ProviderConnection, type ProviderDefinition, type ProviderProtocol } from '../shared/provider-directory.ts';
+import { isGatewayProvider, isLocalMediaProvider, isMediaProvider, providerRegistry, registeredProvider } from '../shared/provider-registry.ts';
+import { modelKinds, publicProviderConnection, type DirectoryModel, type ModelKind, type ModelMetadata, type ProviderConnection, type ProviderDefinition, type ProviderProtocol, type ProviderTransport } from '../shared/provider-directory.ts';
 import { modelMetadata } from './model-metadata.ts';
-import { modalities, type Model, type Modality, type ProviderState } from '../shared/gateway.ts';
+import { modalities, type MediaCapability, type Model, type Modality, type ProviderState } from '../shared/gateway.ts';
 import type { WorkspaceStore } from '../workspace.ts';
 import { apiJson, providerOrigin, publicProviderFetch, type Fetcher } from './network.ts';
 import { readSettings, writeSettings } from './settings-storage.ts';
+import { normalizeProviderTransport } from './provider-transport.ts';
 
 type SavedConnection = { label?: string; protocol?: ProviderProtocol; baseUrl?: string; enabled?: boolean; custom?: boolean; revision?: string };
 type Config = { providers: Record<string, SavedConnection>; models: DirectoryModel[]; defaults: Partial<Record<ModelKind, string>>; modelOverrides?: Record<string, ModelMetadata & { label?: string }> };
 const emptyConfig = (): Config => ({ providers: {}, models: [], defaults: {} });
 const definitions = providerRegistry.filter(provider => provider.integration === 'compatible');
 const protocols = ['openai', 'anthropic', 'google'];
-export type GatewayConfig = { version: 1; providers: Record<string, { enabled?: boolean; baseUrl?: string; verification?: 'verified' | 'rejected'; keyHash?: string; checkedAt?: number }>;
-  routes: Partial<Record<Modality, string>>; customModels: Model[] };
+export type GatewayConfig = { version: 1; providers: Record<string, { enabled?: boolean; baseUrl?: string; verification?: 'verified' | 'rejected'; keyHash?: string; checkedAt?: number } & Partial<ProviderTransport>>;
+  routes: Partial<Record<Modality | MediaCapability, string>>; customModels: Model[] };
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
+
+export function providerTransport(id: string, saved: Partial<ProviderTransport> = {}) {
+  const transportMode = registeredProvider(id)?.defaultTransportMode;
+  return transportMode ? normalizeProviderTransport(saved, { transportMode, proxyUrl: '' }) : undefined;
+}
 
 /** Preserve path prefixes, while applying the same public HTTPS boundary as media providers. */
 export function connectionBaseUrl(value: unknown): string {
@@ -32,6 +38,18 @@ function validKey(key: unknown) {
 function validId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._/:-]{0,179}$/.test(id)) throw new Error('Invalid model ID');
 }
+export function gatewayOrigin(id: string, value: unknown): string {
+  if ((id === 'volcengine' || id === 'qwen') && typeof value === 'string') {
+    try {
+      const url = new URL(value);
+      const acceptedPaths = id === 'volcengine'
+        ? ['/api/v3', '/api/v3/']
+        : ['/api/v1', '/api/v1/', '/compatible-mode/v1', '/compatible-mode/v1/'];
+      if (acceptedPaths.includes(url.pathname) && !url.username && !url.password && !url.search && !url.hash) return providerOrigin(url.origin);
+    } catch { /* fall through to the shared validation error */ }
+  }
+  return providerOrigin(value);
+}
 
 /** One configuration boundary; existing on-disk layouts remain readable without migration. */
 export class ProviderConnections {
@@ -46,7 +64,7 @@ export class ProviderConnections {
   async identity(id: string) { return (await this.config()).providers[id]?.revision; }
   async resolveCredential(id: string) {
     const definition = registeredProvider(id);
-    if (definition?.integration === 'account' || definition?.integration === 'agent') return { key: '', source: 'none' as const };
+    if (definition?.integration === 'account' || definition?.integration === 'agent' || isLocalMediaProvider(id)) return { key: '', source: 'none' as const };
     const saved = isGatewayProvider(id) ? (await this.gatewayKeys())[id] : (await this.keys())[id];
     const env = definition?.keyEnvironment ? process.env[definition.keyEnvironment] : undefined;
     return { key: saved || env || '', source: saved ? 'stored' as const : env ? 'environment' as const : 'none' as const };
@@ -80,6 +98,8 @@ export class ProviderConnections {
     validKey(input.apiKey);
     if (input.enabled !== undefined && typeof input.enabled !== 'boolean') throw new Error('enabled must be boolean');
     const definition = id === null ? undefined : registeredProvider(id);
+    const changesTransport = input.transportMode !== undefined || input.proxyUrl !== undefined;
+    if (changesTransport && !definition?.defaultTransportMode) throw new Error('Network mode is not configurable for this provider');
     if (definition?.integration === 'account') throw new Error('OpenDesign uses account sign-in; open Account settings');
     if (id && isGatewayProvider(id)) {
       await this.configureGateway(id, input);
@@ -112,11 +132,20 @@ export class ProviderConnections {
   }
   private async configureGateway(id: string, input: Record<string, unknown>) {
     const definition = registeredProvider(id)!;
+    if (isLocalMediaProvider(id) && (input.apiKey !== undefined || input.baseUrl !== undefined)) throw new Error('Local Audio does not accept an API key or base URL');
     if (definition.integration === 'agent' && input.apiKey !== undefined) throw new Error('Codex uses its own local login; no API key is stored here');
-    const baseUrl = input.baseUrl === undefined ? undefined : providerOrigin(input.baseUrl);
+    const baseUrl = input.baseUrl === undefined ? undefined : gatewayOrigin(id, input.baseUrl);
     if (baseUrl && !definition.baseUrlEditable) throw new Error('This provider uses its built-in API origin');
     await this.store.lock(async () => {
       const config = await this.gatewayConfig(), state = config.providers[id] ?? {};
+      if (input.transportMode !== undefined || input.proxyUrl !== undefined) {
+        const previous = providerTransport(id, state)!;
+        const next = normalizeProviderTransport(input, previous);
+        if (next.transportMode !== previous.transportMode || next.proxyUrl !== previous.proxyUrl) {
+          Object.assign(state, next);
+          delete state.verification; delete state.keyHash; delete state.checkedAt;
+        }
+      }
       if (baseUrl) { state.baseUrl = baseUrl; delete state.verification; delete state.keyHash; delete state.checkedAt; }
       if (input.apiKey !== undefined) {
         const keys = await this.gatewayKeys();
@@ -131,11 +160,14 @@ export class ProviderConnections {
       await writeSettings(this.file('config.json'), config);
     });
   }
-  async verifyKey(id: string, key: string, verification: 'verified' | 'rejected', origin?: string) {
+  async verifyKey(id: string, key: string, verification: 'verified' | 'rejected', origin?: string, transport?: ProviderTransport) {
     if (!isMediaProvider(id) || !key) return;
     await this.store.lock(async () => {
       if (await this.credential(id) !== key || registeredProvider(id)?.baseUrlEditable && origin !== await this.baseUrl(id)) return;
-      const config = await this.gatewayConfig(); config.providers[id] = { ...config.providers[id], verification, keyHash: hash(key), checkedAt: Date.now() };
+      const config = await this.gatewayConfig();
+      const current = providerTransport(id, config.providers[id]);
+      if (current?.transportMode !== transport?.transportMode || current?.proxyUrl !== transport?.proxyUrl) return;
+      config.providers[id] = { ...config.providers[id], verification, keyHash: hash(key), checkedAt: Date.now() };
       await writeSettings(this.file('config.json'), config);
     });
   }
@@ -254,8 +286,13 @@ export class ProviderConnections {
   async mediaModels(): Promise<Model[]> {
     const providers = await this.list();
     const overrides = await this.modelOverrides();
-    return (await this.models()).filter(model => model.enabled && ['image', 'audio'].includes(model.kind) && providers.find(p => p.id === model.provider)?.protocol === 'openai')
-      .map(model => ({ ...model, ...overrides[model.id], modality: model.kind as 'image' | 'audio', mode: model.kind === 'audio' ? 'text-to-speech' : 'text-to-image' }));
+    return (await this.models()).filter(model => model.enabled && ['image', 'audio', 'music', 'speech'].includes(model.kind) && providers.find(p => p.id === model.provider)?.protocol === 'openai')
+      .map(model => {
+        const merged = { ...model, ...overrides[model.id] };
+        const modality: Modality = merged.kind === 'image' ? 'image' : 'audio';
+        const mode = merged.kind === 'music' ? 'text-to-audio' : merged.kind === 'image' ? 'text-to-image' : 'text-to-speech';
+        return { ...merged, modality, mode, ...(merged.kind === 'music' ? { capability: 'music' as const } : merged.kind === 'speech' ? { capability: 'speech' as const } : {}) };
+      });
   }
   async states(): Promise<ProviderState[]> {
     return (await this.list()).map(provider => ({ ...provider, verification: 'unverified' }));

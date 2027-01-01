@@ -1,10 +1,13 @@
-import type { Modality } from './gateway.ts';
+import type { MediaCapability, Modality } from './gateway.ts';
 
 /** A reference always pins immutable bytes, never the asset's changing current version. */
 export type AssetReference = { assetId: string; versionId: string };
 export type AssetVersion = {
   id: string; createdAt: number; source: 'upload' | 'generated'; filename: string; name?: string;
   mimeType: string; bytes: number; sha256: string; width?: number; height?: number; duration?: number;
+  /** Distinguishes generated music from speech while both remain audio files. */
+  capability?: MediaCapability;
+  mode?: string;
   prompt?: string; model?: string; parameters?: Record<string, unknown>;
   references: AssetReference[]; parentVersionId?: string; jobId?: string; conversationId?: string;
   requestId?: string; requestHash?: string;
@@ -18,7 +21,7 @@ export type LibraryGeneration = {
   references?: AssetReference[]; conversationId?: string;
 };
 export type AssetListInput = {
-  modality?: Modality; source?: 'upload' | 'generated'; query?: string; trash?: boolean;
+  modality?: Modality; capability?: MediaCapability; source?: 'upload' | 'generated'; query?: string; trash?: boolean;
   sort?: 'newest' | 'oldest' | 'name'; offset?: number; limit?: number;
 };
 export const assetVersion = (asset: LibraryAsset, versionId = asset.currentVersionId) => asset.versions.find(version => version.id === versionId);

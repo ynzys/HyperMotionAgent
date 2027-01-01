@@ -22,7 +22,7 @@ export async function assetOperation(store: WorkspaceStore, args: any, importPro
   if (args.action === 'generate') {
     if (!args.requestId || !args.model) throw new Error('Choose a model and supply a stable requestId');
     await requireNativeRuntime(pluginRoot, 'media');
-    const job = await gateway.submit({ modality: args.modality, prompt: args.prompt, model: args.model, mode: args.mode,
+    const job = await gateway.submit({ modality: args.modality, capability: args.capability, prompt: args.prompt, model: args.model, mode: args.mode,
       idempotencyKey: args.requestId, parameters: args.parameters,
       library: { assetId: args.assetId, title: args.name, parentVersionId: args.parentVersionId, references: args.references, conversationId: args.conversationId } });
     return { job, next: { action: 'status', jobId: job.id } };

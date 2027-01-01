@@ -25,6 +25,11 @@ export const workflowRegistry = {
       opendesign: 'skills/openmotion-production/references/media-providers/opendesign.md',
       atlascloud: 'skills/openmotion-production/references/media-providers/atlascloud.md',
       wavespeed: 'skills/openmotion-production/references/media-providers/wavespeed.md',
+      volcengine: 'skills/openmotion-production/references/media-providers/volcengine.md',
+      qwen: 'skills/openmotion-production/references/media-providers/qwen.md',
+      'minimax-media': 'skills/openmotion-production/references/media-providers/minimax.md',
+      'gemini-media': 'skills/openmotion-production/references/media-providers/gemini.md',
+      'local-audio': 'skills/openmotion-production/references/media-providers/local-audio.md',
       typography: 'skills/openmotion-production/references/typography.md',
       fonts: 'skills/openmotion-production/references/fonts.md',
     },
@@ -87,7 +92,7 @@ export function workflowResources() {
 export async function readWorkflowResource(uri: unknown, dataDirectory: string) {
   if (typeof uri !== 'string') throw new Error('INVALID_RESOURCE_URI');
   if (/^(?:openmotion|motion):\/\/fonts\//.test(uri)) return { uri, mimeType: 'application/json', text: JSON.stringify(await fontCatalogResource(uri)) };
-  const match = /^(?:openmotion|motion):\/\/workflow\/([a-z]+(?:-[a-z]+)*)\/([a-z]+)$/.exec(uri);
+  const match = /^(?:openmotion|motion):\/\/workflow\/([a-z]+(?:-[a-z]+)*)\/([a-z]+(?:-[a-z]+)*)$/.exec(uri);
   if (match && phase1WorkflowNames.includes(match[1])) return { uri, mimeType: 'application/json', text: JSON.stringify({ ...await getWorkflow(match[2], match[1]), workflows: phase1WorkflowNames }) };
   const engine = /^(?:openmotion|motion):\/\/engine\/([a-zA-Z0-9_/-]+\.md)$/.exec(uri);
   if (!engine) throw new Error('INVALID_RESOURCE_URI');

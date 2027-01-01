@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { GenerationJob, Modality } from '../../../shared/gateway';
+import type { GenerationJob, MediaCapability } from '../../../shared/gateway';
 import { assetMediaUrl } from '../../../shared/asset-library';
 import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
@@ -7,9 +7,10 @@ import { useI18n } from '../i18n/I18n';
 export const creationKinds = [
   { id: 'image', label: 'Image', icon: 'image-line', title: 'Give your imagination a frame.', hint: 'Describe a subject, a mood, a world.', action: 'Generate image', ideas: ['Cinematic landscape', 'Product portrait'] },
   { id: 'video', label: 'Video', icon: 'film-line', title: 'Set your story in motion.', hint: 'Describe the scene, movement and atmosphere.', action: 'Generate video', ideas: ['A cinematic opening', 'Slow motion detail'] },
-  { id: 'audio', label: 'Audio', icon: 'voiceprint-line', title: 'Find the sound of your idea.', hint: 'Create a voice, a soundtrack, an atmosphere.', action: 'Generate audio', ideas: ['Ambient soundtrack', 'Warm narration'] },
+  { id: 'music', label: 'Music', icon: 'music-2-line', title: 'Find the sound of your idea.', hint: 'Create original music or a soundtrack.', action: 'Generate music', ideas: ['Ambient soundtrack', 'A gentle piano cue'] },
+  { id: 'speech', label: 'Speech', icon: 'voiceprint-line', title: 'Give your words a voice.', hint: 'Create spoken narration or dialogue.', action: 'Generate speech', ideas: ['Warm narration', 'A clear product greeting'] },
 ] as const;
-export function CreationEmblem({ kind = 'agent', working = false }: { kind?: Modality | 'agent'; working?: boolean }) {
+export function CreationEmblem({ kind = 'agent', working = false }: { kind?: MediaCapability | 'agent'; working?: boolean }) {
   return <div className="om-creation-emblem" data-tone={kind} data-working={working} aria-hidden="true"><div className="om-creation-orbit" /><div className="om-creation-orbit" /><span className="om-creation-emblem-core"><RemixIcon name={working ? 'sparkling-fill' : kind === 'agent' ? 'sparkling-line' : creationKinds.find(item => item.id === kind)!.icon} size={28} /></span><span className="om-creation-satellite"><RemixIcon name="sparkling-fill" size={12} /></span></div>;
 }
 export function WorkingIndicator() {

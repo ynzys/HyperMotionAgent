@@ -36,3 +36,10 @@ it('includes new project generation in workspace history while leaving historica
   const task = job('project', 40, { library: undefined, projectId: 'project', saveToLibrary: true, savePending: true, state: 'failed' });
   expect(assetTasks([task, job('legacy', 30, { library: undefined })], []).map(task => task.key)).toEqual(['direct:project']);
 });
+
+it('derives music and speech from older audio jobs and retains unclassified audio', () => {
+  const model = { ...job('fixture', 1).model, modality: 'audio' as const };
+  const audioJobs = ['text-to-audio', 'text-to-speech', 'unknown'].map((mode, index) =>
+    job(mode, 3 - index, { modality: 'audio', model: { ...model, mode } }));
+  expect(assetTasks(audioJobs, []).map(task => task.tone)).toEqual(['music', 'speech', 'audio']);
+});

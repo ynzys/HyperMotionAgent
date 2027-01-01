@@ -76,6 +76,43 @@ test('capabilities distinguish an installed Agent from a callable media adapter;
   assert.equal((await stat(gateway.root)).mode & 0o777, 0o700);
 }));
 
+test('music and speech have separate model filters, defaults and generation jobs while both save audio', () => fixture(async store => {
+  const gateway = new ModelGateway(store, { detect: async () => [] });
+  try {
+    await gateway.configureProvider('qwen', { apiKey: 'fixture-key' });
+    await gateway.configureProvider('volcengine', { apiKey: 'fixture-key' });
+    const musicId = 'qwen:qwen-audio-3.1-tts-next';
+    const speechId = 'qwen:qwen-audio-3.1-tts-flash';
+    await gateway.connections.setDefault('music', musicId);
+    await gateway.connections.setDefault('speech', speechId);
+
+    const musicModels = (await gateway.listModels({ modality: 'audio', capability: 'music' })).models;
+    const speechModels = (await gateway.listModels({ modality: 'audio', capability: 'speech' })).models;
+    assert(musicModels.some(model => model.id === musicId));
+    assert(musicModels.every(model => model.mode === 'text-to-audio'));
+    assert(speechModels.some(model => model.id === speechId));
+    assert(speechModels.every(model => model.mode === 'text-to-speech'));
+    const status = await gateway.status();
+    assert.equal(status.routes.music, musicId);
+    assert.equal(status.routes.speech, speechId);
+    assert.deepEqual(status.generationCapabilities.filter(item => item.modality === 'audio').map(item => item.capability), ['music', 'speech']);
+
+    const music = await gateway.submit({ projectId: store.projectId, modality: 'audio', capability: 'music', prompt: 'A soft instrumental cue' });
+    const speech = await gateway.submit({ projectId: store.projectId, modality: 'audio', capability: 'speech', prompt: 'Welcome to the studio.' });
+    const legacyModelSpeechMode = await gateway.submit({ projectId: store.projectId, modality: 'audio', mode: 'text-to-speech',
+      model: 'volcengine:doubao-seed-audio-1-5-261128', prompt: 'Welcome back.' });
+    assert.equal(music.model.id, musicId);
+    assert.equal(music.model.capability, 'music');
+    assert.equal(speech.model.id, speechId);
+    assert.equal(speech.model.capability, 'speech');
+    assert.equal(legacyModelSpeechMode.model.capability, 'speech');
+    assert.equal(music.modality, 'audio');
+    assert.equal(speech.modality, 'audio');
+  } finally {
+    await gateway.close();
+  }
+}));
+
 test('Codex generation persists actual bytes in the originating project after switching; idempotency survives configuration changes', () => fixture(async store => {
   let calls = 0;
   const gateway = new ModelGateway(store, { detect: agents, codex: async () => { calls++; return png; } });

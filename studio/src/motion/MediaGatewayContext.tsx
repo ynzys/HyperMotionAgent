@@ -4,14 +4,14 @@ import { ModelSettings } from './ModelSettings';
 import { MediaGenerator } from './MediaGenerator';
 import { useArtifactViewActive } from './ArtifactViewState';
 import { useI18n } from '../i18n/I18n';
-import type { GenerateInput, GenerationJob, Modality } from './gatewayClient';
+import type { GenerateInput, GenerationJob, MediaCapability, Modality } from './gatewayClient';
 import type { MediaPopoverAnchor } from './mediaPopoverPosition';
 import './media-gateway.css';
 
 export type MediaPlacement = { start: number; duration: number; track: number };
 export type SelectedMedia = { key: string; elementId: string; path: string; src: string; sourceFile?: string; modality: Modality; label: string };
 export type TimelineMediaTarget = { projectId: string; compositionId: string; place: (asset: string, placement: MediaPlacement) => Promise<void>; replace?: (asset: string, selection: SelectedMedia) => Promise<void>; importFiles: (files: File[]) => Promise<void>; currentPlacement: () => MediaPlacement };
-export type MediaRequest = { id: string; modality?: Modality; prompt?: string; usage?: GenerateInput['usage'];
+export type MediaRequest = { id: string; modality?: Modality; capability?: MediaCapability; prompt?: string; usage?: GenerateInput['usage'];
   placement?: MediaPlacement; target?: TimelineMediaTarget; onComplete?: (job: GenerationJob) => void;
   selection?: SelectedMedia; intent?: 'edit'; anchor?: MediaPopoverAnchor };
 type GatewayUI = { openSettings: () => void; openGenerator: (input?: Omit<MediaRequest, 'id' | 'target'>) => void;

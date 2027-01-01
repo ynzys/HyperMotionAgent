@@ -409,12 +409,12 @@ export class OpenDesignAccount {
     if (!Array.isArray(media.models)) throw new Error('OpenDesign media catalogue is unavailable');
     for (const row of media.models) {
       // The connector reports speech and music models as `audio_speech` and `audio_music`.
-      const kind = ({ image: 'image', video: 'video', audio_speech: 'audio', audio_music: 'audio' } as const)[row.kind as 'image' | 'video' | 'audio_speech' | 'audio_music'];
+      const kind = ({ image: 'image', video: 'video', audio_speech: 'speech', audio_music: 'music' } as const)[row.kind as 'image' | 'video' | 'audio_speech' | 'audio_music'];
       if (typeof row.model !== 'string' || !/^[\w./:-]{1,180}$/.test(row.model) || !kind) continue;
       const mode = row.kind === 'audio_speech' ? 'text-to-speech' : row.kind === 'audio_music' ? 'text-to-audio' : `text-to-${kind}`;
       // An image model publishes `edits` only when this account is entitled to edit input images.
       const editable = kind === 'image' && row.capabilities?.edits === true;
-      models.push({ id: 'account:' + row.model, provider: 'account', modelId: row.model, label: row.model, kind, enabled: row.enabled !== false, source: 'live', mode, ...(editable ? { supportsImageReference: true } : {}) });
+      models.push({ id: 'account:' + row.model, provider: 'account', modelId: row.model, label: row.model, kind, enabled: row.enabled !== false, source: 'live', mode, ...(kind === 'music' || kind === 'speech' ? { capability: kind } : {}), ...(editable ? { supportsImageReference: true } : {}) });
     }
     if (generation !== this.generation) return [];
     await this.commit(generation, async () => {
@@ -425,7 +425,10 @@ export class OpenDesignAccount {
   }
   async identity() { return (await readSettings<{ id?: string }>(path.join(this.directory, 'account', 'session.json'), {})).id; }
   async mediaModels(): Promise<Model[]> {
-    return (await this.models()).filter(model => model.enabled && ['image', 'video', 'audio'].includes(model.kind)).map(model => ({ ...model, modality: model.kind as Model['modality'], mode: model.mode! }));
+    return (await this.models()).filter(model => model.enabled && ['image', 'video', 'music', 'speech', 'audio'].includes(model.kind)).map(model => ({ ...model,
+      modality: ['music', 'speech', 'audio'].includes(model.kind) ? 'audio' : model.kind as Model['modality'],
+      mode: model.mode ?? (model.kind === 'music' ? 'text-to-audio' : model.kind === 'image' ? 'text-to-image' : model.kind === 'video' ? 'text-to-video' : 'text-to-speech'),
+      ...(model.kind === 'music' || model.kind === 'speech' ? { capability: model.kind } : {}) }));
   }
   /** `reference` is the job's snapshotted input image; it turns an image job into an edit of that image. */
   async generate(job: GenerationJob, directory: string, signal: AbortSignal, progress: (phase: string, id?: string) => Promise<void>, reference?: string) {

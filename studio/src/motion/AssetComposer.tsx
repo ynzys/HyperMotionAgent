@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
 import type { AssetReference, LibraryAsset } from '../../../shared/asset-library';
-import type { GenerationJob } from '../../../shared/gateway';
+import type { GenerationJob, MediaCapability, Modality } from '../../../shared/gateway';
 import { useI18n } from '../i18n/I18n';
 import { Select } from '../components/ui/Select';
 import { Skeleton } from '../components/ui/Skeleton';
 import { RemixIcon } from '../icons/RemixIcons';
-import { loadGateway, type GatewayStatus, type Model, type Modality } from './gatewayClient';
+import { loadGateway, mediaCapability, type GatewayStatus, type Model } from './gatewayClient';
 import { assetRequest } from './assetClient';
 import { IconButton } from '../components/ui/IconButton';
 import { AssetTaskHistory } from './AssetTaskHistory';
@@ -15,7 +15,7 @@ import { AssetGenerationCard, creationKinds } from './AssetCreationVisuals';
 import { ModelAvatar } from './settingsPrimitives';
 import { GenerationParameters, emptyParameters, requestParameters, type ParameterDraft } from './GenerationParameters';
 import { useWorkspaceChrome } from './WorkspaceFrame';
-export interface AssetDraft { modality: Modality; prompt: string; model?: string; parameters?: Record<string, unknown>; target?: { asset: LibraryAsset; versionId: string }; references: { reference: AssetReference; name: string }[] }
+export interface AssetDraft { modality: Modality; capability?: MediaCapability; mode?: string; prompt: string; model?: string; parameters?: Record<string, unknown>; target?: { asset: LibraryAsset; versionId: string }; references: { reference: AssetReference; name: string }[] }
 export function AssetComposer({ active, draft, setDraft, agentReferences, setAgentReferences, jobs, mode, onMode, taskIds, history, selectingTask, onNew, onChatChanged, onChatStarted, onCancel, onView, onRetrySave, onReference, onCreated, onError, onClose }: {
   active: boolean; draft: AssetDraft; setDraft: Dispatch<SetStateAction<AssetDraft>>; jobs: GenerationJob[];
   agentReferences: AssetDraft['references']; setAgentReferences: (references: AssetDraft['references']) => void;
@@ -37,16 +37,18 @@ export function AssetComposer({ active, draft, setDraft, agentReferences, setAge
     void loadGateway().then(data => { if (current) setGateway(data); }).catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
   }, [active, retry]);
-  const models = gateway?.models.filter(m => m.modality === draft.modality && gateway.status.providers.some(p => p.id === m.provider && p.available)) ?? [];
-  const selected = draft.model ? models.find(m => m.id === draft.model) : models.find(m => m.id === gateway?.status.routes[draft.modality]) ?? models[0];
+  const capability: MediaCapability = draft.capability ?? (draft.mode === 'text-to-speech' ? 'speech' : draft.mode === 'text-to-audio' ? 'music' : draft.modality === 'audio' ? 'music' : draft.modality);
+  const models = gateway?.models.filter(m => m.modality === draft.modality && (!draft.capability || mediaCapability(m) === draft.capability) && gateway.status.providers.some(p => p.id === m.provider && p.available)) ?? [];
+  const selected = draft.model ? models.find(m => m.id === draft.model) : models.find(m => m.id === gateway?.status.routes[capability]) ?? models.find(m => m.id === gateway?.status.routes[draft.modality]) ?? models[0];
   const parameters = selected ? parameterDrafts[selected.id] ?? emptyParameters : emptyParameters;
-  const kind = creationKinds.find(k => k.id === draft.modality)!;
+  const localMusic = selected?.provider === 'local-audio';
+  const kind = creationKinds.find(k => k.id === capability) ?? creationKinds.find(k => k.id === draft.modality)!;
   const latest = jobs.find(job => job.id === taskIds.direct);
   const submit = async () => {
     if (!selected || !draft.prompt.trim() || busy) return; setBusy(true);
     try {
       const parsed = requestParameters(parameters);
-      const result = await assetRequest<{ job: GenerationJob }>({ action: 'generate', requestId: crypto.randomUUID(), modality: draft.modality, prompt: draft.prompt, model: selected.id, mode: selected.mode, parameters: parsed,
+      const result = await assetRequest<{ job: GenerationJob }>({ action: 'generate', requestId: crypto.randomUUID(), modality: draft.modality, capability, prompt: draft.prompt, model: selected.id, mode: selected.mode, parameters: parsed,
         ...(draft.target ? { assetId: draft.target.asset.id, parentVersionId: draft.target.versionId } : {}), references: draft.references.map(r => r.reference) });
       if (mounted.current) {
         setDraft(current => current === draft ? { ...current, model: selected.id, parameters: parsed } : current);
@@ -70,17 +72,17 @@ export function AssetComposer({ active, draft, setDraft, agentReferences, setAge
       {latest && <div className="om-asset-current-job"><AssetGenerationCard job={latest} onCancel={onCancel} onView={onView} onRetrySave={onRetrySave} /></div>}
       <div className="om-asset-direct">
       {draft.target && <div className="om-card om-asset-edit-target"><span><RemixIcon name="history-line" size={16} />{draft.target.asset.name} · V{draft.target.asset.versions.findIndex(v => v.id === draft.target!.versionId) + 1}</span><button className="om-nav-item" onClick={() => setDraft({ ...draft, target: undefined })}>{t('Create separately')}</button></div>}
-      <div className="om-creation-types" role="group" aria-label={t('Media type')}>{creationKinds.map(item => <button key={item.id} className="om-creation-type" data-tone={item.id} aria-pressed={draft.modality === item.id} disabled={Boolean(draft.target) && item.id !== draft.modality} onClick={() => setDraft({ ...draft, modality: item.id, model: undefined })}><span className="om-creation-icon" data-tone={item.id}><RemixIcon name={item.icon} size={20} /></span><span>{t(item.label)}</span>{draft.modality === item.id && <RemixIcon name="check-line" size={13} />}</button>)}</div>
+      <div className="om-creation-types" role="group" aria-label={t('Media type')}>{creationKinds.map(item => { const modality: Modality = item.id === 'music' || item.id === 'speech' ? 'audio' : item.id; const active = capability === item.id; return <button key={item.id} className="om-creation-type" data-tone={item.id} aria-pressed={active} disabled={Boolean(draft.target) && modality !== draft.modality} onClick={() => setDraft({ ...draft, modality, capability: item.id, model: undefined })}><span className="om-creation-icon" data-tone={item.id}><RemixIcon name={item.icon} size={20} /></span><span>{t(item.label)}</span>{active && <RemixIcon name="check-line" size={13} />}</button>; })}</div>
       <div className="om-creation-model"><div className="om-creation-row"><span className="om-eyebrow">{t('Generation model')}</span><button className="om-nav-item" aria-label={t('Model providers')} onClick={openModelSettings}><RemixIcon name="settings-3-line" size={15} /></button></div>
         {failed ? <button className="om-button" onClick={() => setRetry(v => v + 1)}><RemixIcon name="refresh-line" size={16} />{t('Retry loading models')}</button> : !gateway ? <Skeleton className="om-asset-model-skeleton" /> : models.length ? <Select label={t('Generation model')} value={selected?.id ?? ''} onCommit={model => setDraft({ ...draft, model })} options={models.map(m => ({ value: m.id, label: m.label, description: `${m.provider} · ${m.mode}`, icon: <ModelAvatar name={m.label} modelId={m.modelId} provider={{ id: m.provider, custom: false }} /> }))} /> : <div className="om-creation-setup"><RemixIcon name="plug-line" size={20} /><p className="om-muted">{t('Configure a provider or sign in to use media models.')}</p><button className="om-button" onClick={openModelSettings}>{t('Model providers')}</button></div>}
       </div>
       {gateway && draft.model && !selected && <p className="om-muted" role="status">{t('This task’s model is unavailable. Choose a model to continue.')}</p>}
-      <div className="om-creation-scene"><span className="om-badge"><RemixIcon name={selected?.mode === 'text-to-speech' ? 'voiceprint-line' : kind.icon} size={14} />{t(selected?.mode === 'text-to-speech' ? 'Text to speech' : draft.modality === 'audio' ? 'Music & sound' : draft.modality === 'video' ? 'Text to video' : draft.references.length && selected?.supportsImageReference ? 'Image editing' : 'Text to image')}</span><span className="om-eyebrow">{t('Settings follow your model')}</span></div>
-      <div className="om-creation-prompt"><label className="om-eyebrow" htmlFor="asset-creation-prompt"><RemixIcon name="pen-nib-line" size={14} />{t(selected?.mode === 'text-to-speech' ? 'Speech text' : 'Your idea')}</label><textarea id="asset-creation-prompt" maxLength={20000} aria-label={t('Asset prompt')} placeholder={t(selected?.mode === 'text-to-speech' ? 'Write the words you want spoken.' : kind.hint)} value={draft.prompt} onChange={e => setDraft({ ...draft, prompt: e.target.value })} />{references}<div className="om-creation-prompt-footer"><span className="om-eyebrow">{t(draft.references.length ? 'References stay linked to their versions' : 'Start with a few words. Make it your own.')}</span><span className="om-eyebrow">{draft.prompt.length.toLocaleString()} / 20k</span></div></div>
-      {!draft.prompt && selected?.mode !== 'text-to-speech' && <div className="om-creation-ideas" aria-label={t('Try an idea')}>{kind.ideas.map(idea => <button key={idea} className="om-nav-item" onClick={() => setDraft({ ...draft, prompt: t(idea + ' prompt') })}><RemixIcon name="add-line" size={13} />{t(idea)}</button>)}</div>}
+      <div className="om-creation-scene"><span className="om-badge"><RemixIcon name={kind.icon} size={14} />{t(kind.label)}</span><span className="om-eyebrow">{t('Settings follow your model')}</span></div>
+      <div className="om-creation-prompt"><label className="om-eyebrow" htmlFor="asset-creation-prompt"><RemixIcon name="pen-nib-line" size={14} />{t(selected?.mode === 'text-to-speech' ? 'Speech text' : localMusic ? 'Track description' : 'Your idea')}</label><textarea id="asset-creation-prompt" maxLength={20000} aria-label={t('Asset prompt')} placeholder={t(selected?.mode === 'text-to-speech' ? 'Write the words you want spoken.' : localMusic ? 'Describe where you plan to use this track.' : kind.hint)} value={draft.prompt} onChange={e => setDraft({ ...draft, prompt: e.target.value })} />{references}<div className="om-creation-prompt-footer"><span className="om-eyebrow">{t(draft.references.length ? 'References stay linked to their versions' : localMusic ? 'Style, duration and tempo control the track. Your description is saved with the asset.' : 'Start with a few words. Make it your own.')}</span><span className="om-eyebrow">{draft.prompt.length.toLocaleString()} / 20k</span></div></div>
+      {!draft.prompt && !localMusic && selected?.mode !== 'text-to-speech' && <div className="om-creation-ideas" aria-label={t('Try an idea')}>{kind.ideas.map(idea => <button key={idea} className="om-nav-item" onClick={() => setDraft({ ...draft, prompt: t(idea + ' prompt') })}><RemixIcon name="add-line" size={13} />{t(idea)}</button>)}</div>}
       {draft.references.length > 0 && <p className="om-muted">{t(selected?.supportsImageReference && draft.modality === 'image' ? 'This model edits one image reference.' : 'This model cannot use asset references. Choose an image model that supports editing, or remove the references.')}</p>}
 
-    </div><div className="om-creation-submit">{selected && <GenerationParameters key={selected.id} model={selected} draft={parameters} onChange={value => { setParameterDrafts(current => ({ ...current, [selected.id]: value })); try { setDraft({ ...draft, model: selected.id, parameters: requestParameters(value) }); } catch { /* Keep invalid JSON in the local editor until corrected. */ } }} />}<button className="om-button om-creation-submit-button" data-primary disabled={busy || !selected || !draft.prompt.trim() || draft.references.length > 0 && (!selected.supportsImageReference || draft.modality !== 'image' || draft.references.length !== 1)} onClick={() => void submit()}><RemixIcon name="sparkling-fill" size={19} />{t(busy ? 'Submitting your idea…' : kind.action)}<RemixIcon name="arrow-right-line" size={18} /></button><p className="om-creation-save-note"><RemixIcon name="stack-line" size={13} />{t('Saved automatically to your library')}</p><p className="om-eyebrow om-creation-billing">{t('Model usage is billed to your configured account.')}</p></div>
+    </div><div className="om-creation-submit">{selected && <GenerationParameters key={selected.id} model={selected} draft={parameters} onChange={value => { setParameterDrafts(current => ({ ...current, [selected.id]: value })); try { setDraft({ ...draft, model: selected.id, parameters: requestParameters(value) }); } catch { /* Keep invalid JSON in the local editor until corrected. */ } }} />}<button className="om-button om-creation-submit-button" data-primary disabled={busy || !selected || !draft.prompt.trim() || draft.references.length > 0 && (!selected.supportsImageReference || draft.modality !== 'image' || draft.references.length !== 1)} onClick={() => void submit()}><RemixIcon name="sparkling-fill" size={19} />{t(busy ? 'Submitting your idea…' : kind.action)}<RemixIcon name="arrow-right-line" size={18} /></button><p className="om-creation-save-note"><RemixIcon name="stack-line" size={13} />{t('Saved automatically to your library')}</p><p className="om-eyebrow om-creation-billing">{t(localMusic ? 'Generated offline. No API key required.' : 'Model usage is billed to your configured account.')}</p></div>
     </>}
   </aside>;
 }

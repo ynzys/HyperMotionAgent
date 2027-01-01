@@ -222,6 +222,21 @@ export const providerIcons = Object.freeze({
   "wavespeed": {
     "file": "providers/wavespeed.svg"
   },
+  "volcengine": {
+    "symbol": "cloud-line"
+  },
+  "qwen": {
+    "file": "providers/bailian-color.svg"
+  },
+  "minimax-media": {
+    "file": "providers/minimax-color.svg"
+  },
+  "gemini-media": {
+    "file": "providers/gemini-color.svg"
+  },
+  "local-audio": {
+    "symbol": "music-2-line"
+  },
   "codex": {
     "file": "providers/codex-color.svg"
   },

@@ -15,10 +15,20 @@ export async function providerDirectory(gateway: ModelGateway): Promise<Provider
   const models: DirectoryModel[] = [];
   for (let offset: number | null = 0; offset !== null;) {
     const page = await gateway.listModels({ offset, limit: 100 });
-    models.push(...page.models.filter(model => media.some(p => p.id === model.provider)).map(model => ({ ...model, kind: model.modality, enabled: true })));
+    models.push(...page.models.filter(model => media.some(p => p.id === model.provider)).map(model => ({ ...model, kind: model.capability ?? model.modality, enabled: true })));
     offset = page.nextOffset;
   }
-  return { providers: [official, ...media, ...connections].map(publicProviderConnection), models: [...models, ...saved.models, ...accountModels].map(model => ({ ...model, ...saved.modelOverrides?.[model.id] })), defaults };
+  const directoryModels = [...models, ...saved.models, ...accountModels].map(model => {
+    const merged = { ...model, ...saved.modelOverrides?.[model.id] };
+    if (merged.kind === 'audio' && merged.mode === 'text-to-audio') return { ...merged, kind: 'music' as const };
+    if (merged.kind === 'audio' && merged.mode === 'text-to-speech') return { ...merged, kind: 'speech' as const };
+    if (merged.kind === 'audio' && !merged.mode) return { ...merged, kind: 'speech' as const, mode: 'text-to-speech' };
+    return merged;
+  });
+  const normalizedDefaults = { ...defaults };
+  const legacyAudioDefault = defaults.audio && directoryModels.find(model => model.id === defaults.audio);
+  if (legacyAudioDefault?.kind === 'music' || legacyAudioDefault?.kind === 'speech') normalizedDefaults[legacyAudioDefault.kind] ??= legacyAudioDefault.id;
+  return { providers: [official, ...media, ...connections].map(publicProviderConnection), models: directoryModels, defaults: normalizedDefaults };
 }
 export async function syncProvider(gateway: ModelGateway, id: string) {
   if (id === 'account') await gateway.account.models(true);

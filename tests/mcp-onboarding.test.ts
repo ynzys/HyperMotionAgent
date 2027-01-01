@@ -11,6 +11,13 @@ test('MCP onboarding covers every public domain tool exactly once', () => {
   assert.deepEqual([...described].sort(), phase1Tools.map(tool => tool.name).sort());
 });
 
+test('media capability discovery separates music and speech from audio file modality', () => {
+  const mediaTool = phase1Tools.find(tool => tool.name === 'openmotion_media_use')!;
+  const capability = mediaTool.inputSchema.properties.capability as { enum: string[] };
+  assert.deepEqual(capability.enum, ['image', 'video', 'music', 'speech']);
+  assert.deepEqual(mediaTool.inputSchema.properties.modality.enum, ['image', 'video', 'audio']);
+});
+
 test('every capability and benefit has a real shared icon', () => {
   const sprite = readFileSync(new URL('../packages/design-system/icons.svg', import.meta.url), 'utf8');
   for (const { icon } of [...mcpCapabilities, ...mcpBenefits]) assert.ok(sprite.includes(`id="ri-${icon}"`), icon);

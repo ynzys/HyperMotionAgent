@@ -19,6 +19,26 @@ async function mount(providerId?: string) {
   await act(async () => root!.render(<I18nProvider initialLocale="en"><ModelSettings openAccount={() => {}} providerId={providerId} /></I18nProvider>));
 }
 const account = { id: 'account', label: 'OpenDesign', protocol: 'account', category: 'account', kinds: ['text', 'image'], configured: false, enabled: false, available: false };
+it('offers offline music as a default from the built-in Local Audio provider without a key form', async () => {
+  const provider = { ...account, id: 'local-audio', label: 'Local Audio', protocol: 'media', category: 'local', kinds: ['music'], configured: true, enabled: true, available: true };
+  const model = { id: 'local-audio:ambient-music', provider: provider.id, modelId: 'ambient-music', label: 'Ambient Music', kind: 'music', modality: 'audio', enabled: true, source: 'builtin' };
+  let defaults = {};
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') {
+      expect(url).toBe('/motion-api/settings/default-model');
+      expect(JSON.parse(String(init.body))).toEqual({ kind: 'music', model: model.id });
+      defaults = { music: model.id };
+    }
+    return Response.json({ providers: [account, provider], models: [model], defaults });
+  }));
+  await mount('local-audio');
+  expect(document.querySelector('.om-provider-heading h1')?.textContent).toBe('Local Audio');
+  expect(document.querySelector('form')).toBeNull();
+  expect(document.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('true');
+  expect(document.querySelector('.om-model-row')?.textContent).toContain('Ambient Music');
+  await act(async () => click('Use model'));
+  expect(document.querySelector('[aria-label="Use Ambient Music as default"]')?.textContent).toBe('Default');
+});
 it('hides text-only providers across search and direct links while preserving media and unclassified custom connections', async () => {
   const text = { ...account, id: 'text-only', label: 'Text only', protocol: 'openai', category: 'language', kinds: ['text'], configured: true, custom: false };
   const fetcher = vi.fn(async () => Response.json({ providers: [account, text,
@@ -57,6 +77,33 @@ for (const [id, label] of [['fal', 'fal.ai'], ['atlascloud', 'Atlas Cloud'], ['w
   await act(async () => click('Remove saved key'));
   expect(writes[1]).toEqual({ apiKey: null });
   expect(document.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('false');
+});
+
+it('tests Qwen Cloud credentials through its model-list endpoint without generating media', async () => {
+  const qwen = { id: 'qwen', label: 'Qwen Cloud', protocol: 'media', category: 'multimodal', kinds: ['image', 'video', 'audio'], baseUrl: 'https://cn-beijing.maas.qwencloudapi.com', baseUrlEditable: true, configured: false, enabled: false, available: false, credentialSource: 'none' };
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/motion-api/settings/providers') return Response.json({ providers: [account, qwen], models: [], defaults: {} });
+    expect(url).toBe('/motion-api/settings/providers/qwen/test'); expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({ apiKey: 'synthetic-qwen-key', baseUrl: qwen.baseUrl, transportMode: 'direct', proxyUrl: '' });
+    return Response.json({ ok: true, modelCount: 1 });
+  });
+  vi.stubGlobal('fetch', fetcher); await mount();
+  await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.om-provider-item')].find(button => button.textContent?.includes('Qwen Cloud'))!.click());
+  await act(async () => type('Qwen Cloud API key', 'synthetic-qwen-key'));
+  await act(async () => click('Test connection'));
+  expect(document.body.textContent).toContain('Connection test succeeded');
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('shows non-generating connection tests for MiniMax and Gemini', async () => {
+  const minimax = { id: 'minimax-media', label: 'MiniMax Media', protocol: 'media', category: 'multimodal', kinds: ['image', 'video', 'audio'], baseUrl: 'https://api.minimaxi.com', baseUrlEditable: true, configured: false, enabled: false, available: false, credentialSource: 'none' };
+  const gemini = { id: 'gemini-media', label: 'Google Gemini Media', protocol: 'media', category: 'multimodal', kinds: ['image', 'video', 'audio'], baseUrl: 'https://generativelanguage.googleapis.com', baseUrlEditable: false, configured: false, enabled: false, available: false, credentialSource: 'none' };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ providers: [account, minimax, gemini], models: [], defaults: {} })));
+  await mount();
+  for (const label of ['MiniMax Media', 'Google Gemini Media']) {
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.om-provider-item')].find(button => button.textContent?.includes(label))!.click());
+    expect([...document.querySelectorAll('button')].some(button => button.textContent?.trim() === 'Test connection')).toBe(true);
+  }
 });
 
 it('searches providers without mutating credentials and recovers from failed directory loading', async () => {

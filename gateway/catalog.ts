@@ -9,11 +9,28 @@ export function validModelId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || id.length > 180 || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(id) || id.split('/').some(p => !p || p === '.' || p === '..')) throw new Error('Invalid model ID');
 }
 function builtin(provider: ProviderId, modelId: string, label: string, modality: Modality, mode: string): Model {
-  return { id: modelKey(provider, modelId), provider, modelId, label, modality, mode, source: 'builtin' };
+  const capability = modality === 'audio' ? mode === 'text-to-speech' ? 'speech' : 'music' : modality;
+  return { id: modelKey(provider, modelId), provider, modelId, label, modality, mode, capability, source: 'builtin' };
 }
 /** Offline choices, not evidence of account entitlement or successful generation. */
 export const builtinModels: Model[] = [
   { ...builtin('codex', 'image-generation', 'Codex Image', 'image', 'text-to-image'), supportsImageReference: true },
+  builtin('volcengine', 'doubao-seedream-5-5-261028', 'Seedream 5.5', 'image', 'text-to-image'),
+  builtin('volcengine', 'doubao-seedance-2-6-261215', 'Seedance 2.6', 'video', 'text-to-video'),
+  builtin('volcengine', 'doubao-seed-audio-1-5-261128', 'Seed Audio 1.5 · Music and speech', 'audio', 'text-to-audio'),
+  { ...builtin('volcengine', 'doubao-seed-audio-1-5-261128', 'Seed Audio 1.5 · Speech', 'audio', 'text-to-speech'), id: 'volcengine:doubao-seed-audio-1-5-261128:speech' },
+  builtin('qwen', 'qwen-image-3.5', 'Qwen Image 3.5', 'image', 'text-to-image'),
+  builtin('qwen', 'wan3.0-video', 'Wan 3.0 Video', 'video', 'text-to-video'),
+  builtin('qwen', 'qwen-audio-3.1-tts-next', 'Qwen Audio 3.1 · Music and audio', 'audio', 'text-to-audio'),
+  builtin('qwen', 'qwen-audio-3.1-tts-flash', 'Qwen Audio 3.1 TTS Flash', 'audio', 'text-to-speech'),
+  builtin('minimax-media', 'MiniMax-H3-Image', 'MiniMax H3 Image', 'image', 'text-to-image'),
+  builtin('minimax-media', 'MiniMax-H3', 'MiniMax H3 Video', 'video', 'text-to-video'),
+  builtin('minimax-media', 'speech-2.8-hd', 'MiniMax Speech 2.8 HD', 'audio', 'text-to-speech'),
+  builtin('minimax-media', 'music-3.0', 'MiniMax Music 3.0 (existing users)', 'audio', 'text-to-audio'),
+  builtin('gemini-media', 'gemini-nano-banana-3', 'Gemini Nano Banana 3', 'image', 'text-to-image'),
+  builtin('gemini-media', 'gemini-omni-1.2-flash', 'Gemini Omni 1.2 Flash', 'video', 'text-to-video'),
+  builtin('gemini-media', 'lyria-4', 'Lyria 4', 'audio', 'text-to-audio'),
+  builtin('gemini-media', 'gemini-3.8-flash-tts', 'Gemini 3.8 Flash TTS', 'audio', 'text-to-speech'),
   builtin('atlascloud', 'google/nano-banana-2/text-to-image', 'Nano Banana 2', 'image', 'text-to-image'),
   builtin('atlascloud', 'bytedance/seedance-2.0/text-to-video', 'Seedance 2.0', 'video', 'text-to-video'),
   builtin('atlascloud', 'suno/chirp-v4', 'Suno v4', 'audio', 'text-to-audio'),
@@ -22,6 +39,7 @@ export const builtinModels: Model[] = [
   builtin('fal', 'fal-ai/kokoro/american-english', 'Kokoro', 'audio', 'text-to-speech'),
   builtin('opendesign', 'elevenlabs-v3', 'ElevenLabs Voice', 'audio', 'text-to-speech'),
   builtin('opendesign', 'byteplus-tts-2', 'BytePlus Voice', 'audio', 'text-to-speech'),
+  { ...builtin('local-audio', 'ambient-music', 'Ambient Music', 'audio', 'text-to-audio'), description: 'Offline synthesized instrumental background music' },
 ];
 /** Prefer explicit output/task metadata; never infer image output from image input. */
 export function classifyModel(category: string, output?: string): { modality: Modality; mode: string } | null {

@@ -1,5 +1,6 @@
 import type { GatewayStatus, Model, GenerationJob, GenerateInput } from '../../../shared/gateway';
-export type { GatewayStatus, Model, GenerationJob, GenerateInput, Modality, GeneratedAsset } from '../../../shared/gateway';
+export { mediaCapability } from '../../../shared/gateway';
+export type { GatewayStatus, Model, GenerationJob, GenerateInput, Modality, MediaCapability, GeneratedAsset } from '../../../shared/gateway';
 
 export async function gatewayRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch('/motion-api/' + path, { method, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });

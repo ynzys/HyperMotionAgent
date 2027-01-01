@@ -86,6 +86,13 @@
 .om-creation-chat-input > textarea { min-height: 56px; max-height: 140px; }
 .om-creation-ideas { display: flex; flex-wrap: wrap; gap: var(--motion-space-8); margin-top: calc(var(--motion-space-8) * -1); }
 .om-creation-options > label { margin-top: var(--motion-space-12); }
+.om-local-composition-help { margin-top: var(--motion-space-8); }
+.om-local-composition-help > summary { width: fit-content; }
+.om-local-composition-help dl { display: grid; gap: var(--motion-space-8); margin: var(--motion-space-8) 0; }
+.om-local-composition-help dl > div { display: grid; gap: var(--motion-space-4); }
+.om-local-composition-help dt { font-size: var(--motion-text-sm); }
+.om-local-composition-help dd { margin: 0; color: var(--color-text-muted); font-size: var(--motion-text-sm); }
+.om-local-composition-help dl > p { margin: 0; }
 .om-creation-submit { flex: none; display: grid; gap: var(--motion-space-8); padding-bottom: var(--motion-space-4); }
 .om-asset-references .om-badge { max-width: 100%; }
 .om-asset-references .om-badge > span { overflow: hidden; text-overflow: ellipsis; }

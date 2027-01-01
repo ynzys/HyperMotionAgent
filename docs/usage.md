@@ -121,11 +121,10 @@ Source startup also reuses completed native tools from the default OpenMotion in
 
 ```sh
 npm ci
-npm run build:studio
-npm start
+npm run dev
 ```
 
-Open the printed `studioUrl` or `previewUrl`; do not assume port 4173. `npm start` and MCP share the existing startup logic and reuse a compatible service for the same workspace. macOS selects a port dynamically; other platforms try `PORT` (default 4173) and the next nine ports, skipping occupied ones. The service remains in the background after the launcher exits. Project links use `/?project=<id>` or `/#project/<id>` at the returned origin. Hyperframes uses a separate loopback port; OpenMotion proxies its APIs, file events and preview requests while serving its own editor. Compositions remain in isolated preview iframes. `npm run dev` retains the direct foreground server entry for development.
+`npm run dev` builds Studio once, then starts a Vite HMR server and a Node-watched backend. It prefers ports 4173 and 4174, then tries the next free ports if either is occupied. Studio source changes use Vite HMR; server-side source changes restart the backend. Set `MOTION_DEV_STUDIO_PORT` or `MOTION_DEV_BACKEND_PORT` to require a specific development port. Stop the foreground process with Ctrl+C. For normal background startup, `npm start` and MCP share the production-style startup logic and reuse a compatible service for the same workspace. macOS selects a port dynamically; other platforms try `PORT` (default 4173) and the next nine ports, skipping occupied ones. The service remains in the background after the launcher exits. Project links use `/?project=<id>` or `/#project/<id>` at the returned origin. Hyperframes uses a separate loopback port; OpenMotion proxies its APIs, file events and preview requests while serving its own editor. Compositions remain in isolated preview iframes.
 
 ## Agent 工具
 

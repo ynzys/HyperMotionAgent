@@ -1,5 +1,5 @@
 import type { Model } from '../../../shared/gateway';
-import type { GenerationOption } from '../../../shared/generation-options';
+import { localMusicEndpoint, type GenerationOption } from '../../../shared/generation-options';
 import { Popover } from '../components/ui/Popover';
 import { Select } from '../components/ui/Select';
 import { Slider } from '../components/ui/Slider';
@@ -8,7 +8,27 @@ import { useI18n } from '../i18n/I18n';
 
 export type ParameterDraft = { values: Record<string, unknown>; advanced: string };
 export const emptyParameters: ParameterDraft = { values: {}, advanced: '{}' };
+export const localCompositionExample = JSON.stringify({
+  composition: {
+    tempo: 96,
+    chords: [
+      { notes: ['C4', 'E4', 'G4', 'B4'], beats: 4 },
+      { notes: ['G3', 'B3', 'D4', 'G4'], beats: 4 },
+      { notes: ['A3', 'C4', 'E4', 'G4'], beats: 4 },
+      { notes: ['F3', 'A3', 'C4', 'E4'], beats: 4 },
+    ],
+    melody: [{ note: 'E5', beats: 1, velocity: 0.65 }, { note: 'G5', beats: 1, velocity: 0.55 }, { note: 'A5', beats: 2, velocity: 0.6 }],
+    instruments: [{ name: 'electric-piano', gain: 0.55 }, { name: 'soft-pad', gain: 0.25 }, { name: 'light-percussion', gain: 0.15 }],
+    seed: 7,
+  },
+}, null, 2);
+export function resolvedParameterDraft(draft: ParameterDraft): ParameterDraft {
+  return draft.values.composition_mode === 'custom' && draft.advanced.trim() === '{}'
+    ? { ...draft, advanced: localCompositionExample }
+    : draft;
+}
 export function requestParameters(draft: ParameterDraft): Record<string, unknown> {
+  draft = resolvedParameterDraft(draft);
   const extra = JSON.parse(draft.advanced);
   if (!extra || typeof extra !== 'object' || Array.isArray(extra)) throw new Error('Model parameters must be a JSON object');
   // Quick controls are explicit overrides; deleting a quick override restores advanced/default values.
@@ -19,7 +39,11 @@ export function GenerationParameters({ model, draft, onChange }: { model: Model;
   let extra: Record<string, unknown> = {};
   try { extra = requestParameters({ ...draft, values: {} }); } catch { /* The raw editor remains editable; submission reports parse errors through Toast. */ }
   const fields = model.generationOptions?.fields ?? [];
-  const value = (field: GenerationOption) => draft.values[field.key] ?? extra[field.key] ?? model.defaults?.[field.key] ?? field.default;
+  const input = (key: string) => draft.values[key] ?? extra[key] ?? model.defaults?.[key];
+  const value = (field: GenerationOption) => input(field.key) ?? field.default;
+  const customComposition = model.id === localMusicEndpoint && input('composition_mode') === 'custom';
+  const visibleFields = customComposition ? fields.filter(field => field.key !== 'style') : fields;
+  const advancedValue = customComposition && draft.advanced.trim() === '{}' ? localCompositionExample : draft.advanced;
   const label = (field: GenerationOption) => {
     const v = value(field), option = field.choices?.find(c => c.value === v);
     if (v === undefined) return t('Auto');
@@ -33,8 +57,8 @@ export function GenerationParameters({ model, draft, onChange }: { model: Model;
     Object.assign(values, field.choices?.find(c => c.value === value)?.requires);
     onChange({ ...draft, values });
   };
-  const summary = fields.filter(f => f.kind !== 'text' && f.key !== 'seed' && f.presentation !== 'count' && value(f) !== undefined).slice(0, 3).map(label).join(' · ');
-  const constraints = Object.assign({}, ...fields.map(f => f.choices?.find(c => c.value === value(f))?.requires)) as Record<string, string | number>;
+  const summary = visibleFields.filter(f => f.kind !== 'text' && f.key !== 'seed' && f.presentation !== 'count' && value(f) !== undefined).slice(0, 3).map(label).join(' · ');
+  const constraints = Object.assign({}, ...visibleFields.map(f => f.choices?.find(c => c.value === value(f))?.requires)) as Record<string, string | number>;
   const count = fields.find(f => f.presentation === 'count');
   return <div className="om-generation-settings">
     <Popover side="top" align="start" aria-label={t('Generation settings')} className="om-generation-popover" trigger={<button className="om-nav-item om-generation-summary"><RemixIcon name="equalizer-line" size={17} /><span>{summary || t('Generation settings')}</span><RemixIcon name="arrow-down-s-line" size={15} /></button>}>
@@ -42,7 +66,7 @@ export function GenerationParameters({ model, draft, onChange }: { model: Model;
       <p className="om-eyebrow">{model.label}</p>
       {model.generationOptions?.delivery === 'prompt' && <p className="om-muted">{t('Creative preferences sent to Codex. The Agent chooses the final output settings.')}</p>}
       {!fields.length && <p className="om-muted">{t('This model uses provider-specific parameters. Add them in Advanced parameters.')}</p>}
-      <div className="om-generation-fields">{fields.map(field => <div className="om-generation-field" key={field.key}>
+      <div className="om-generation-fields">{visibleFields.map(field => <div className="om-generation-field" key={field.key}>
         <div className="om-creation-row"><label className="om-label" htmlFor={`generation-${field.key}`}>{t(field.label)}{field.required ? ' *' : ''}</label>{Object.hasOwn(draft.values, field.key) && <button className="om-nav-item" aria-label={t('Reset {name}', { name: t(field.label) })} onClick={() => set(field, undefined)}><RemixIcon name="refresh-line" size={14} /></button>}</div>
         {field.kind === 'choice' && (field.presentation === 'ratio' ? <div className="om-generation-ratios" role="group" aria-label={t(field.label)}>{field.choices?.map(option => {
           const match = option.label.match(/(\d+):(\d+)/), ratio = match ? Number(match[1]) / Number(match[2]) : 1;
@@ -52,7 +76,14 @@ export function GenerationParameters({ model, draft, onChange }: { model: Model;
         {field.kind === 'number' && <div className="om-generation-number"><label className="om-field"><input id={`generation-${field.key}`} aria-label={t(field.label)} type="number" min={field.min} max={field.max} step={field.step} placeholder={t('Auto')} value={typeof value(field) === 'number' ? value(field) as number : ''} onChange={e => set(field, e.target.value === '' ? undefined : Number(e.target.value))} /></label>{field.min !== undefined && field.max !== undefined && <Slider label={t(field.label)} min={field.min} max={field.max} step={field.step} value={Number(value(field) ?? field.min)} onCommit={v => set(field, v)} />}</div>}
         {field.kind === 'text' && <label className="om-field"><input id={`generation-${field.key}`} aria-label={t(field.label)} value={String(value(field) ?? '')} onChange={e => set(field, e.target.value || undefined)} /></label>}
       </div>)}</div>
-      <details className="om-creation-options"><summary className="om-nav-item"><RemixIcon name="code-s-slash-line" size={15} />{t('Advanced parameters')}<RemixIcon name="arrow-down-s-line" size={14} /></summary><p className="om-muted">{t('Provider JSON. Quick controls override matching fields.')}</p><label className="om-field"><textarea aria-label={t('Model parameters')} rows={4} value={draft.advanced} onChange={e => onChange({ ...draft, advanced: e.target.value })} /></label></details>
+      <details className="om-creation-options"><summary className="om-nav-item"><RemixIcon name="code-s-slash-line" size={15} />{t('Advanced parameters')}<RemixIcon name="arrow-down-s-line" size={14} /></summary><p className="om-muted">{t(customComposition ? 'Custom composition JSON example. Edit tempo, chords, melody and instruments.' : 'Provider JSON. Quick controls override matching fields.')}</p>{customComposition && <details className="om-local-composition-help"><summary className="om-text-link"><RemixIcon name="question-line" size={14} />{t('Explain composition parameters')}</summary><dl>
+        <div><dt><code>composition.tempo</code></dt><dd>{t('Tempo in beats per minute. Use a value from 50 to 160.')}</dd></div>
+        <div><dt><code>composition.chords</code></dt><dd>{t('A list of chord events. Notes in each event sound together, and beats sets how long that chord lasts.')}</dd></div>
+        <div><dt><code>composition.melody</code></dt><dd>{t('Optional list of single-note events. Each note uses beats for duration and velocity from 0 to 1 for loudness.')}</dd></div>
+        <div><dt><code>composition.instruments</code></dt><dd>{t('Choose electric-piano, soft-pad, pluck, flute or light-percussion. Gain sets each instrument level from 0 to 1.')}</dd></div>
+        <div><dt><code>composition.seed</code></dt><dd>{t('Optional non-negative whole number that keeps the generated variation repeatable.')}</dd></div>
+        <p className="om-muted">{t('Write notes as names such as C4 or as MIDI numbers from 0 to 127. Each chord can contain 1 to 8 notes.')}</p>
+      </dl></details>}<label className="om-field"><textarea aria-label={t('Model parameters')} rows={customComposition ? 12 : 4} value={advancedValue} onChange={e => onChange({ ...draft, advanced: e.target.value })} /></label></details>
     </Popover>
     {count && <Popover side="top" align="end" aria-label={t('Output count')} trigger={<button className="om-nav-item"><RemixIcon name="stack-line" size={16} />×{label(count)}</button>}><label className="om-label">{t('Output count')}<div className="om-field"><input aria-label={t('Output count')} type="number" min={1} step={1} value={Number(value(count) ?? 1)} onChange={e => set(count, e.target.value === '' ? undefined : Number(e.target.value))} /></div></label></Popover>}
   </div>;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { type DirectoryModel, type ProviderConnection, type ProviderDirectory } from '../../../shared/provider-directory';
+import { transportModes, type TransportMode, type DirectoryModel, type ProviderConnection, type ProviderDirectory } from '../../../shared/provider-directory';
+import { isLocalMediaProvider, registeredProvider } from '../../../shared/provider-registry';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../components/ui/Menu';
@@ -15,6 +16,7 @@ import { ModelCatalog } from './ModelCatalog';
 export { kindLabels } from './ModelEditor';
 const categories = [{ id: 'all', label: 'All providers' }, { id: 'configured', label: 'Configured' }, { id: 'multimodal', label: 'Multimodal' }, { id: 'language', label: 'Language' }, { id: 'media', label: 'Media' }, { id: 'local', label: 'Local' }, { id: 'custom', label: 'Custom' }];
 type Change = (action: () => Promise<unknown>, message: string) => Promise<boolean>;
+const transportLabels = { system: 'System proxy', direct: 'Direct connection', proxy: 'Custom proxy' } as const;
 
 export function ModelSettings({ onClose, openAccount, initialCategory = 'all', providerId, onProviderChange }: { onClose?: () => void; openAccount?: () => void; initialCategory?: string; providerId?: string | null; onProviderChange?: (id: string | null) => void }) {
   const { t } = useI18n(), directory = useProviderDirectory(), toast = useToast();
@@ -33,9 +35,9 @@ export function ModelSettings({ onClose, openAccount, initialCategory = 'all', p
   const selected = visibleProviders.some(provider => provider.id === requestedProvider) ? requestedProvider : 'account';
   const providers = visibleProviders.filter(provider => {
     const matches = category === 'all' || category === 'configured' && provider.configured || category === 'multimodal' && provider.kinds.length > 1
-      || category === 'language' && provider.kinds.includes('text') || category === 'media' && provider.kinds.some(kind => ['image', 'video', 'audio'].includes(kind))
+      || category === 'language' && provider.kinds.includes('text') || category === 'media' && provider.kinds.some(kind => ['image', 'video', 'audio', 'music', 'speech'].includes(kind))
       || category === 'local' && provider.category === 'local' || category === 'custom' && provider.custom;
-    return matches && (status === 'all' || status === 'enabled' && provider.enabled || status === 'disabled' && !provider.enabled || status === 'configured' && provider.configured || status === 'unconfigured' && !provider.configured) && (protocol === 'all' || provider.protocol === protocol) && `${provider.label} ${provider.id}`.toLowerCase().includes(query.toLowerCase());
+    return matches && (status === 'all' || status === 'enabled' && provider.enabled || status === 'disabled' && !provider.enabled || status === 'configured' && provider.configured || status === 'unconfigured' && !provider.configured) && (protocol === 'all' || provider.protocol === protocol) && `${provider.label} ${provider.id} ${isLocalMediaProvider(provider.id) ? t('Local Audio') : ''}`.toLowerCase().includes(query.toLowerCase());
   }) ?? [];
   const provider = visibleProviders.find(provider => provider.id === selected);
   const select = (id: string) => { setSelected(id); setDetailOpen(true); onProviderChange?.(id); };
@@ -51,7 +53,7 @@ export function ModelSettings({ onClose, openAccount, initialCategory = 'all', p
       <div className="om-settings-tags om-provider-filter-tags">{status !== 'all' && <button className="om-badge" onClick={() => setStatus('all')}>{t(({ enabled: 'Enabled', disabled: 'Disabled', configured: 'Configured', unconfigured: 'Not configured' } as Record<string, string>)[status])}<RemixIcon name="close-line" size={12} /></button>}{protocol !== 'all' && <button className="om-badge" onClick={() => setProtocol('all')}>{protocol}<RemixIcon name="close-line" size={12} /></button>}</div>
       <div className="om-provider-list-state">{directory.error ? <SettingsError retry={directory.refresh} /> : !directory.data ? <SettingsLoading /> : null}</div>
       <nav aria-label={t('Providers')} className="om-provider-items">{providers.map(item => <button className="om-nav-item om-provider-item" key={item.id} onClick={() => select(item.id)} title={`${item.label} · ${t(item.category === 'account' ? 'Your account' : item.custom ? 'Custom provider' : item.kinds.length > 1 ? 'Multimodal' : kindLabels[item.kinds[0]])}`} aria-current={item.id === selected ? 'page' : undefined}>
-        <ProviderAvatar name={item.label} provider={item} /><span className="om-provider-item-name">{item.label}<small className="sr-only">{t(item.category === 'account' ? 'Your account' : item.custom ? 'Custom provider' : item.kinds.length > 1 ? 'Multimodal' : kindLabels[item.kinds[0]])}</small></span>
+        <ProviderAvatar name={item.label} provider={item} /><span className="om-provider-item-name">{isLocalMediaProvider(item.id) ? t('Local Audio') : item.label}<small className="sr-only">{t(item.category === 'account' ? 'Your account' : item.custom ? 'Custom provider' : item.kinds.length > 1 ? 'Multimodal' : kindLabels[item.kinds[0]])}</small></span>
         {item.configured && <RemixIcon name="check-line" size={14} />}
       </button>)}{directory.data && !providers.length && <p className="om-empty om-muted">{t('No matching providers')}</p>}</nav>
       <button className="om-button om-add-provider" onClick={() => setAdding(true)}><RemixIcon name="add-line" size={16} />{t('Add provider')}</button>
@@ -72,8 +74,17 @@ function ProviderDetail({ provider, data, openAccount, showToast, onRemoved }: {
   const [busy, setBusy] = useState(false), [visible, setVisible] = useState(false), [addModel, setAddModel] = useState(false), [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState<DirectoryModel | null>(null);
   const models = data.models.filter(model => model.provider === provider.id);
+  const localMedia = isLocalMediaProvider(provider.id);
 
   const fixedOrigin = provider.baseUrlEditable === false;
+  const savedMode = provider.transportMode ?? registeredProvider(provider.id)?.defaultTransportMode;
+  const savedProxy = provider.proxyUrl ?? '';
+  const [transportMode, setTransportMode] = useState(savedMode);
+  const [proxyUrl, setProxyUrl] = useState(savedProxy);
+  useEffect(() => { setTransportMode(savedMode); setProxyUrl(savedProxy); }, [savedMode, savedProxy]);
+  const transport = transportMode ? { transportMode, proxyUrl: transportMode === 'proxy' ? proxyUrl.trim() : '' } : {};
+  const transportChanged = transportMode !== savedMode || (transport.proxyUrl ?? '') !== savedProxy;
+  const missingProxy = transportMode === 'proxy' && !proxyUrl.trim();
   useEffect(() => { setBaseUrl(provider.baseUrl); setLabel(provider.label); }, [provider.baseUrl, provider.label]);
   const change: Change = async (action, message) => {
     setBusy(true);
@@ -82,28 +93,34 @@ function ProviderDetail({ provider, data, openAccount, showToast, onRemoved }: {
     finally { setBusy(false); }
   };
   return <div className="om-provider-detail-inner">
-    <header className="om-settings-row"><div className="om-provider-heading"><ProviderAvatar name={provider.label} provider={provider} /><div><h1 className="om-title">{provider.label}</h1><span className="om-muted">{t(provider.category === 'account' ? 'Your account' : provider.custom ? 'Custom provider' : 'Built-in provider')}</span></div></div>
+    <header className="om-settings-row"><div className="om-provider-heading"><ProviderAvatar name={provider.label} provider={provider} /><div><h1 className="om-title">{localMedia ? t('Local Audio') : provider.label}</h1><span className="om-muted">{t(provider.category === 'account' ? 'Your account' : provider.custom ? 'Custom provider' : 'Built-in provider')}</span></div></div>
       {provider.protocol !== 'account' && !provider.setupRequired && <Toggle label={t('Enable provider')} checked={provider.enabled} disabled={busy || !provider.configured && provider.protocol !== 'agent'} onChange={enabled => void change(() => gatewayRequest(`settings/providers/${provider.id}`, 'PUT', { enabled }), 'Provider updated')} />}
     </header>
     <div className="om-settings-tags">{provider.kinds.map(kind => <span className="om-badge" key={kind}>{t(kindLabels[kind])}</span>)}<span className="om-badge" data-active={provider.configured}>{t(provider.configured ? 'Configured' : 'Not configured')}</span></div>
     {provider.protocol === 'account' ? <div className="om-card om-account-callout"><RemixIcon name="account-circle-line" size={28} /><div><h2 className="om-subtitle">{t(provider.configured ? 'Your OpenDesign models, in OpenMotion' : 'One account. Your models, together.')}</h2><p className="om-muted">{t(provider.configured ? 'Account models and your own providers can be selected side by side.' : 'Sign in with OpenDesign to sync your models, subscription and usage.')}</p><button className="om-button" data-primary onClick={openAccount}>{t(provider.configured ? 'Manage account' : 'Sign in with OpenDesign')}</button></div></div>
       : provider.protocol === 'agent' ? <div className="om-card om-card-stack"><h2 className="om-subtitle">{t('Local Agent')}</h2><p className="om-muted">{t(provider.reason)}</p><p className="om-muted">{t('Uses your installed Agent and its own sign-in. No API key is copied.')}</p><button className="om-button" disabled={busy} onClick={() => void change(() => gatewayRequest(`settings/providers/${provider.id}/sync`, 'POST', {}), 'Agent status refreshed')}>{t('Refresh status')}</button></div>
+      : localMedia ? <div className="om-card om-card-stack"><p className="om-muted">{t('Ambient Music generates instrumental WAV files offline using one of five OpenMusic composition presets and a requested duration. Each preset defines its tempo and arrangement.')}</p>{provider.docs && <a className="om-text-link" href={provider.docs} target="_blank" rel="noreferrer">{t('Usage guide')}<RemixIcon name="external-link-line" size={13} /></a>}</div>
       : provider.setupRequired ? <div className="om-card om-card-stack"><h2 className="om-subtitle">{t('Dedicated integration required')}</h2><p className="om-muted">{t(provider.reason)}</p>{provider.website && <a className="om-button" href={provider.website} target="_blank" rel="noreferrer">{t('Provider website')}<RemixIcon name="external-link-line" size={14} /></a>}</div>
       : <form className="om-provider-form" onSubmit={event => { event.preventDefault(); void change(async () => {
-        await gatewayRequest(`settings/providers/${provider.id}`, 'PUT', { ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(!fixedOrigin ? { baseUrl: baseUrl.trim() } : {}), ...(provider.custom ? { label } : {}) }); setApiKey(''); setVisible(false);
+        await gatewayRequest(`settings/providers/${provider.id}`, 'PUT', { ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(!fixedOrigin ? { baseUrl: baseUrl.trim() } : {}), ...(provider.custom ? { label } : {}), ...transport }); setApiKey(''); setVisible(false);
       }, 'Provider settings saved'); }}>
         {provider.custom && <TextField label={t('Provider name')} value={label} onChange={setLabel} required />}
         <label className="om-label">{t('API key')}<span className="om-field"><input type={visible ? 'text' : 'password'} aria-label={`${provider.label} API key`} autoComplete="off" spellCheck={false} value={apiKey} onChange={event => setApiKey(event.target.value)} placeholder={t(provider.configured ? 'Key saved · enter to replace' : 'Paste your API key')} /><button type="button" className="motion-icon-button" aria-label={t(visible ? 'Hide API key' : 'Show API key')} title={t(visible ? 'Hide API key' : 'Show API key')} onClick={() => setVisible(value => !value)}><RemixIcon name={visible ? 'eye-off-line' : 'eye-line'} size={16} /></button></span></label>
         <div className="om-settings-row"><span className="om-muted">{t(provider.credentialSource === 'environment' ? 'Using environment key' : 'Keys stay on this computer and are never returned by the API.')}</span>{provider.website && <a href={provider.website} target="_blank" rel="noreferrer" className="om-text-link">{t('Get API key')}<RemixIcon name="external-link-line" size={13} /></a>}</div>
         {!fixedOrigin && <TextField label={t('API base URL')} value={baseUrl} onChange={setBaseUrl} type="url" required placeholder="https://api.example.com/v1" />}
-        <div className="om-settings-row"><div className="om-settings-actions"><button className="om-button" data-primary disabled={busy || !apiKey.trim() && baseUrl === provider.baseUrl && label === provider.label}>{t(busy ? 'Saving…' : 'Save settings')}</button>
+        {transportMode && <div className="om-label">{t('Network mode')}<Select label={t('Network mode')} value={transportMode} disabled={busy} onCommit={value => setTransportMode(value as TransportMode)} options={transportModes.map(value => ({ value, label: t(transportLabels[value]) }))} /></div>}
+        {transportMode === 'proxy' && <TextField label={t('Proxy address')} value={proxyUrl} onChange={setProxyUrl} type="url" required disabled={busy} placeholder="http://127.0.0.1:7890" />}
+        <div className="om-settings-row"><div className="om-settings-actions"><button className="om-button" data-primary disabled={busy || missingProxy || !apiKey.trim() && baseUrl === provider.baseUrl && label === provider.label && !transportChanged}>{t(busy ? 'Saving…' : 'Save settings')}</button>
+          {savedMode && <button type="button" className="om-button" disabled={busy || missingProxy || !apiKey.trim() && !provider.configured} onClick={() => void change(async () => {
+            await gatewayRequest(`settings/providers/${provider.id}/test`, 'POST', { ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(!fixedOrigin ? { baseUrl: baseUrl.trim() } : {}), ...transport });
+          }, 'Connection test succeeded')}>{t(busy ? 'Testing…' : 'Test connection')}</button>}
           {provider.credentialSource === 'stored' && <button className="om-button" type="button" disabled={busy} onClick={() => void change(async () => { await gatewayRequest(`settings/providers/${provider.id}`, 'PUT', { apiKey: null }); setApiKey(''); }, 'Saved key removed')}>{t('Remove saved key')}</button>}</div>
           {provider.docs && <a className="om-text-link" href={provider.docs} target="_blank" rel="noreferrer">{t('Usage guide')}<RemixIcon name="external-link-line" size={13} /></a>}
         </div>
       </form>}
     <section className="om-model-section" aria-label={t('Models')}>
-      <div className="om-settings-row"><h2 className="om-subtitle">{t('Models')} <span className="om-muted">{models.length}</span></h2><div className="om-settings-actions"><button className="om-button" disabled={busy || !provider.configured || provider.setupRequired} onClick={() => void change(() => gatewayRequest(`settings/providers/${provider.id}/sync`, 'POST', {}), 'Models synced')}><RemixIcon name="refresh-line" size={15} />{t(busy ? 'Working…' : 'Sync models')}</button>
-        {!['agent', 'account'].includes(provider.protocol) && !provider.setupRequired && <button className="om-button" aria-label={t('Add model')} title={t('Add model')} onClick={() => setAddModel(true)}><RemixIcon name="add-line" size={17} /></button>}</div></div>
+      <div className="om-settings-row"><h2 className="om-subtitle">{t('Models')} <span className="om-muted">{models.length}</span></h2>{!localMedia && <div className="om-settings-actions"><button className="om-button" disabled={busy || !provider.configured || provider.setupRequired} onClick={() => void change(() => gatewayRequest(`settings/providers/${provider.id}/sync`, 'POST', {}), 'Models synced')}><RemixIcon name="refresh-line" size={15} />{t(busy ? 'Working…' : 'Sync models')}</button>
+        {!['agent', 'account'].includes(provider.protocol) && !provider.setupRequired && <button className="om-button" aria-label={t('Add model')} title={t('Add model')} onClick={() => setAddModel(true)}><RemixIcon name="add-line" size={17} /></button>}</div>}</div>
       <ModelCatalog models={models} render={model => <ModelRow key={model.id} model={model} provider={provider} selected={data.defaults[model.kind] === model.id} busy={busy} change={change} edit={() => setEditing(model)} />} />
     </section>
     {provider.custom && <div className="om-settings-row om-provider-remove"><span className="om-muted">{t('Remove this provider and its saved models from this workspace.')}</span><button className="om-button" disabled={busy} onClick={() => setRemoving(true)}>{t('Delete provider')}</button></div>}
@@ -121,8 +138,8 @@ function ModelRow({ model, provider, selected, busy, change, edit }: { model: Di
     <Menu modal={false} trigger={<button className="motion-icon-button" aria-label={t('Model options')} title={t('Model options')}><RemixIcon name="more-2-line" size={16} /></button>}><MenuItem onClick={edit}>{t('Edit model')}</MenuItem>{!['media', 'agent', 'account'].includes(provider.protocol) && <><MenuSeparator /><MenuItem onClick={() => void change(() => gatewayRequest('settings/models', 'PUT', { id: model.id, enabled: !model.enabled }), 'Model updated')}>{t(model.enabled ? 'Disable model' : 'Enable model')}</MenuItem><MenuItem onClick={() => void change(() => gatewayRequest('settings/models', 'PUT', { id: model.id, enabled: null }), 'Model removed')}>{t('Remove model')}</MenuItem></>}</Menu>
   </div>;
 }
-function TextField({ label, value, onChange, type = 'text', required, placeholder }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; placeholder?: string }) {
-  return <label className="om-label">{label}<span className="om-field"><input type={type} required={required} aria-label={label} value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" spellCheck={false} /></span></label>;
+function TextField({ label, value, onChange, type = 'text', required, disabled, placeholder }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; disabled?: boolean; placeholder?: string }) {
+  return <label className="om-label">{label}<span className="om-field"><input type={type} required={required} disabled={disabled} aria-label={label} value={value} onChange={event => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" spellCheck={false} /></span></label>;
 }
 function AddProvider({ onClose, onAdded, showToast }: { onClose: () => void; onAdded: (id: string) => void; showToast: ReturnType<typeof useToast>['showToast'] }) {
   const { t } = useI18n();

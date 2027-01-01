@@ -122,6 +122,35 @@ it('edits a reference with a supported model, preserves placement and applies on
   expect(place).not.toHaveBeenCalled(); expect(document.body.textContent).toContain('Replaced · undo in timeline');
 });
 
+it('keeps music and speech model choices separate while submitting audio file modality', async () => {
+  usePlayerStore.setState({ timelineProjectId: 'project' });
+  const music: Model = { id: 'qwen:music', provider: 'qwen', modelId: 'music', label: 'Music model', modality: 'audio', capability: 'music', source: 'builtin', mode: 'text-to-audio' };
+  const speech: Model = { id: 'qwen:speech', provider: 'qwen', modelId: 'speech', label: 'Speech model', modality: 'audio', capability: 'speech', source: 'builtin', mode: 'text-to-speech' };
+  let submitted: Record<string, unknown> | undefined;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes('models/capabilities')) return Response.json({ providers: [{ id: 'qwen', available: true }], agents: [], routes: { music: music.id, speech: speech.id }, capabilities: [] });
+    if (url.includes('/models?')) return Response.json({ models: [music, speech], nextOffset: null });
+    if (url.includes('project/status')) return Response.json({ projectId: 'project' });
+    if (url.endsWith('/generations') && init?.method === 'POST') {
+      submitted = JSON.parse(init.body as string);
+      return Response.json({ job: { id: 'speech-job', state: 'queued', projectId: 'project', model: speech, assets: [] } });
+    }
+    if (url.includes('/generations?')) return Response.json({ jobs: [] });
+    throw new Error(url);
+  }));
+  const host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root!.render(<I18nProvider initialLocale="en"><MediaGenerator request={{ id: 'speech-test', modality: 'audio', capability: 'music' }} onClose={() => {}} onSettings={() => {}} /></I18nProvider>));
+  const modelSelect = () => document.querySelector<HTMLSelectElement>('select[aria-label="Generation model"]')!;
+  expect(modelSelect().value).toBe(music.id);
+  expect(modelSelect().textContent).toContain('Music model');
+  expect(modelSelect().textContent).not.toContain('Speech model');
+  await act(async () => button('Speech').click());
+  expect(modelSelect().value).toBe(speech.id);
+  await act(async () => type('textarea[aria-label="Describe your media"]', 'Welcome to the studio.'));
+  await act(async () => button('Generate').click());
+  expect(submitted).toMatchObject({ modality: 'audio', capability: 'speech', model: speech.id });
+});
+
 it('hides generation controls with the owning Viewer without losing the unsent prompt or submitting a request', async () => {
   const fetcher = vi.fn(async (url: string) => {
     if (url.includes('models/capabilities')) return Response.json({ providers: [{ id: 'codex', available: true }], routes: {} });

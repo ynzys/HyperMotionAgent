@@ -14,7 +14,7 @@ export async function mediaUse(store: WorkspaceStore, args: any) {
     const status = await gateway.status();
     return { providers: status.providers.filter(p => supported(p.id) && (isMediaProvider(p.id) || p.configured || p.id === 'account')),
       defaults: status.routes,
-      settings: 'Open Settings > Model providers, or Account for OpenDesign sign-in. Saving a key enables a provider; sync or add its models and select defaults by capability.',
+      settings: 'Open Settings > Model providers, or Account for OpenDesign sign-in. Local Audio generates instrumental music offline without credentials. Saving a key enables a cloud provider. If it reports a network mode, set and test the mode in Model providers. Sync or add models and select defaults by capability.',
       settingsHandoff: { tool: 'openmotion_open_preview', arguments: { target: 'providers' } },
       references: status.providers.filter(p => supported(p.id)).map(p => ({ provider: p.id, uri: `openmotion://workflow/production/${referenceSection(p.id)}` })),
       credentials: 'Read by the local service; keys are never returned to the Agent.' };
@@ -24,14 +24,14 @@ export async function mediaUse(store: WorkspaceStore, args: any) {
     return getWorkflow(referenceSection(args.provider), 'production');
   }
   if (args.action === 'models') {
-    const providers = (await gateway.status()).providers.filter(p => supported(p.id) && (!args.provider || p.id === args.provider) && p.enabled);
-    const pages = await Promise.all(providers.map(provider => gateway.listModels({ provider: provider.id, modality: args.modality, refresh: args.refresh, query: args.query, offset: args.offset, limit: args.limit })));
-    return { providers: providers.map(p => p.id), catalogs: pages, setupRequired: !providers.length };
+    const providers = (await gateway.status()).providers.filter(p => supported(p.id) && (!args.provider || p.id === args.provider) && p.available);
+    const pages = await Promise.all(providers.map(provider => gateway.listModels({ provider: provider.id, modality: args.modality, capability: args.capability, refresh: args.refresh, query: args.query, offset: args.offset, limit: args.limit })));
+    return { providers: providers.map(p => p.id), catalogs: pages, setupRequired: !providers.length || Boolean((args.modality || args.capability) && !args.query && !pages.some(page => page.total > 0)) };
   }
   if (!args.projectId || !store.projectCatalog().projects.some(p => p.id === args.projectId)) throw new Error('PROJECT_NOT_FOUND');
   if (args.action === 'generate') {
     if (!args.provider || !args.model || !args.requestId || !args.modality || typeof args.prompt !== 'string') throw new Error('INVALID_ARGUMENT: provider, model, projectId, requestId, modality and prompt are required');
-    const job = await gateway.submit({ projectId: args.projectId, model: `${args.provider}:${args.model}`, modality: args.modality,
+    const job = await gateway.submit({ projectId: args.projectId, model: `${args.provider}:${args.model}`, modality: args.modality, capability: args.capability,
       prompt: args.prompt, parameters: args.parameters, mode: args.mode, idempotencyKey: args.requestId } as GenerateInput);
     return { projectId: job.projectId, job, next: { action: 'status', projectId: job.projectId, jobId: job.id } };
   }

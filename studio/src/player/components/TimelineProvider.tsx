@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -34,6 +33,8 @@ import {
   TimelineEditProvider,
   useTimelineEditContextValue,
 } from "../../contexts/TimelineEditContext";
+import { TimelineContext, type TimelineContextValue } from "./timelineContext";
+export type { TimelineContextValue } from "./timelineContext";
 
 export type TimelineCanvasState = Omit<
   TimelineLaneBaseProps,
@@ -180,14 +181,6 @@ export interface TimelineMeta {
   viewportProps: TimelineViewportProps;
   razorGuide: ReactNode;
 }
-
-export interface TimelineContextValue {
-  state: TimelineState;
-  actions: TimelineActions;
-  meta: TimelineMeta;
-}
-
-const TimelineContext = createContext<TimelineContextValue | null>(null);
 
 const NO_EDITS: TimelineEditCallbacks = {};
 

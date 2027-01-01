@@ -25,6 +25,11 @@ function publicAddress(address: string) {
   // Global unicast only; disallow IPv4-mapped, loopback and link-local addresses.
   return isIP(address) === 6 && /^[23][0-9a-f]{3}:/i.test(address);
 }
+export async function publicAddresses(hostname: string) {
+  const addresses = await lookup(hostname.replace(/^\[|\]$/g, ''), { all: true });
+  if (!addresses.length || addresses.some(item => !publicAddress(item.address))) throw new Error('Provider points to a non-public address');
+  return addresses;
+}
 export function providerOrigin(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length > 2048) throw new Error('A public HTTPS API origin is required');
   const url = new URL(raw);
@@ -36,8 +41,7 @@ export function providerOrigin(raw: unknown): string {
 /** Custom Cloud origins use pinned public DNS and never forward credentials on redirects. */
 export const publicProviderFetch: Fetcher = async (raw, init: RequestInit = {}) => {
   const url = new URL(String(raw)); providerOrigin(url.origin);
-  const addresses = await lookup(url.hostname, { all: true });
-  if (!addresses.length || addresses.some(item => !publicAddress(item.address))) throw new Error('Provider points to a non-public address');
+  const addresses = await publicAddresses(url.hostname);
   return new Promise<Response>((resolve, reject) => {
     const req = https.request(url, { method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers)), signal: init.signal ?? undefined,
       lookup: (_host, options, done) => {
@@ -59,7 +63,7 @@ export const publicProviderFetch: Fetcher = async (raw, init: RequestInit = {}) 
 };
 export const MAX_MEDIA_BYTES = 256 * 1024 * 1024;
 /** Download without credentials; pin validated DNS answers to prevent rebinding. */
-export async function downloadMedia(raw: string, signal: AbortSignal, redirects = 0): Promise<Buffer> {
+export async function downloadMedia(raw: string, signal: AbortSignal, redirects = 0, fetcher?: Fetcher): Promise<Buffer> {
   if (raw.startsWith('data:')) {
     const match = /^data:(?:image|video|audio)\/[\w.+-]+;base64,([A-Za-z0-9+/=\s]+)$/.exec(raw);
     if (!match || match[1].length > MAX_MEDIA_BYTES * 1.4) throw new Error('Invalid or oversized media data URL');
@@ -67,6 +71,36 @@ export async function downloadMedia(raw: string, signal: AbortSignal, redirects 
   }
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) throw new Error('Generated media must use public HTTPS');
+  if (fetcher) {
+    const response = await fetcher(url, { redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
+    const location = response.headers.get('location');
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      if (response.status >= 300 && response.status < 400 && location) {
+        if (redirects >= 3) throw new Error('Too many media redirects');
+        return downloadMedia(new URL(location, url).href, signal, redirects + 1, fetcher);
+      }
+      throw new Error(`Media download HTTP ${response.status}`);
+    }
+    if (Number(response.headers.get('content-length') || 0) > MAX_MEDIA_BYTES) {
+      await response.body?.cancel();
+      throw new Error('Generated media exceeds 256 MB');
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('Provider returned no media');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, size);
+      size += value.byteLength;
+      if (size > MAX_MEDIA_BYTES) {
+        await reader.cancel();
+        throw new Error('Generated media exceeds 256 MB');
+      }
+      chunks.push(value);
+    }
+  }
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const addresses = await lookup(hostname, { all: true });
   if (!addresses.length || addresses.some(item => !publicAddress(item.address))) throw new Error('Generated media points to a non-public address');

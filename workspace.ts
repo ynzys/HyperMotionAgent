@@ -236,6 +236,54 @@ export class WorkspaceStore {
       return catalog;
     });
   }
+  async deleteProject(id: string, requestId: string) {
+    if (typeof requestId !== 'string' || !requestId.length || requestId.length > 100) throw new Error('请求编号无效');
+    return this.lock(async () => {
+      const receiptFile = path.join(this.directory, 'project-deletions', createHash('sha256').update(requestId).digest('hex') + '.json');
+      try {
+        const receipt = JSON.parse(await readFile(receiptFile, 'utf8')) as { projectId: string; sessionFiles: string[] };
+        if (receipt.projectId !== id) throw new Error('REQUEST_ID_CONFLICT: 相同 requestId 不能用于不同项目');
+        await rm(this.projectDirectoryFor(receipt.projectId), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        await Promise.all(receipt.sessionFiles.map(file => rm(file, { force: true, maxRetries: 10, retryDelay: 100 })));
+        const current = this.projectCatalog();
+        if (this.selectedProjectId === id) this.selectedProjectId = current.activeId;
+        return current;
+      }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      const catalog = this.projectCatalog();
+      const index = catalog.projects.findIndex(project => project.id === id);
+      if (index < 0) throw new Error('PROJECT_NOT_FOUND: 工程不存在');
+      if (catalog.projects.length <= 1) throw new Error('LAST_PROJECT: 至少保留一个项目');
+      const directory = this.projectDirectoryFor(id);
+      const sessionFiles: string[] = [];
+      for (const session of catalog.sessions!) {
+        session.artifacts = session.artifacts.filter(artifact => artifact.projectId !== id);
+        session.activeArtifactId = session.artifacts.find(artifact => artifact.id === session.activeArtifactId)?.id ?? session.artifacts[0]?.id;
+        if (!session.artifacts.length) {
+          catalog.sessions = catalog.sessions!.filter(item => item.id !== session.id);
+          sessionFiles.push(path.join(this.directory, 'sessions', session.id + '.json'));
+        }
+      }
+      catalog.projects.splice(index, 1);
+      if (catalog.activeId === id) {
+        const fallback = catalog.projects.find(project => project.id === 'project') ?? catalog.projects[0];
+        catalog.activeId = fallback.id;
+        const owner = catalog.sessions!.find(session => session.artifacts.some(artifact => artifact.projectId === fallback.id));
+        if (!owner) throw new Error('PROJECT_SESSION_MISMATCH');
+        owner.activeArtifactId = owner.artifacts.find(artifact => artifact.projectId === fallback.id)!.id;
+        catalog.activeSessionId = owner.id;
+      } else if (!catalog.sessions!.some(session => session.id === catalog.activeSessionId)) {
+        catalog.activeSessionId = catalog.sessions![0].id;
+      }
+      await atomic(path.join(this.directory, 'projects.json'), JSON.stringify(catalog));
+      await atomic(receiptFile, JSON.stringify({ projectId: id, sessionFiles }));
+      await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await Promise.all(sessionFiles.map(file => rm(file, { force: true, maxRetries: 10, retryDelay: 100 })));
+      this.hashes.clear();
+      if (this.selectedProjectId === id) this.selectedProjectId = catalog.activeId;
+      return catalog;
+    });
+  }
   get jobFilename() { return path.join(this.directory, 'export.json'); }
 
   async lock<T>(change: () => Promise<T>): Promise<T> {

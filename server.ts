@@ -109,10 +109,23 @@ export async function trackExportTerminal(store: WorkspaceStore, final: ExportJo
 export async function renderNext(store: WorkspaceStore, runtimeRoot: string, tracking?: OmTracking) {
   await emitQueueTelemetry(store, tracking);
   const pending = await store.job();
-  if (pending?.projectId) store = store.forProject(pending.projectId);
   const key = store.directory;
   // The tick that renders a job also owns its record, so no tick reconciles work still running in this process.
   if (working.has(key)) return;
+  if (pending?.projectId && ['pending', 'running', 'cancelling'].includes(pending.state)) {
+    try { store = store.forProject(pending.projectId); }
+    catch (error) {
+      if (!(error instanceof Error) || !error.message.startsWith('PROJECT_NOT_FOUND:')) throw error;
+      if (pending.state === 'pending') {
+        pending.state = 'failed'; pending.stage = 'failed'; pending.error = '项目已删除，无法开始导出';
+        pending.terminalAt = Date.now(); pending.observedOutcome = 'failure';
+        await store.saveJob(pending);
+        await rm(store.snapshotDirectory(pending.id), { recursive: true, force: true });
+        await trackExportTerminal(store, pending, tracking);
+      } else if (interruptedExport(pending)) await trackInterruptedExport(store, pending, tracking);
+      return;
+    }
+  }
   working.add(key);
   let job;
   let control: AbortController | undefined;
@@ -426,6 +439,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       context.phase1 ??= new Phase1Service(authority, context.runtimeRoot, {
         origin: () => new URL(editorUrl).origin,
         nativeUrl: () => context.studio?.alive() ? context.studio.url : undefined,
+        prepareProjectDeletion: async () => { if (context.studio?.alive()) { await context.studio.close(); context.studio = undefined; } },
         openProject: async projectId => { await openProject(authority, context, new URL(editorUrl).origin, (await authority.get()).revision, { projectId }, authority.projectId); },
         mutation: async task => {
           let release!: () => void;
@@ -516,10 +530,11 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       }
       if (url.pathname === '/api/settings/providers' && req.method === 'GET') return json(res, 200, await providerDirectory(gateway));
       if (url.pathname === '/api/settings/providers' && req.method === 'POST') return json(res, 200, { id: await gateway.connections.configure(null, await input(req)) });
-      const provider = url.pathname.match(/^\/api\/settings\/providers\/([a-z0-9-]+)(\/sync|\/models)?$/);
+      const provider = url.pathname.match(/^\/api\/settings\/providers\/([a-z0-9-]+)(\/sync|\/models|\/test)?$/);
       if (provider) {
         const id = provider[1];
         if (!provider[2] && req.method === 'PUT') return json(res, 200, await gateway.configureProvider(id, await input(req)));
+        if (provider[2] === '/test' && req.method === 'POST') return json(res, 200, await gateway.testProviderConnection(id, await input(req)));
         if (!provider[2] && req.method === 'DELETE') { await gateway.connections.remove(id); return json(res, 200, { ok: true }); }
         if (provider[2] === '/sync' && req.method === 'POST') { await syncProvider(gateway, id); return json(res, 200, { ok: true }); }
         if (provider[2] === '/models' && req.method === 'POST') {
@@ -556,7 +571,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
       const gateway = gatewayFor(store);
       if (url.pathname === '/api/models/capabilities' && req.method === 'GET') return json(res, 200, await gateway.status(url.searchParams.get('refresh') === 'true'));
       if (url.pathname === '/api/models' && req.method === 'GET') return json(res, 200, await gateway.listModels({
-        provider: url.searchParams.get('provider') ?? undefined, modality: url.searchParams.get('modality') ?? undefined,
+        provider: url.searchParams.get('provider') ?? undefined, modality: url.searchParams.get('modality') ?? undefined, capability: url.searchParams.get('capability') ?? undefined,
         query: url.searchParams.get('query') ?? '', refresh: url.searchParams.get('refresh') === 'true',
         offset: Number(url.searchParams.get('offset') ?? 0), limit: Number(url.searchParams.get('limit') ?? 100),
       }));
@@ -665,6 +680,17 @@ export async function handler(req: IncomingMessage, res: ServerResponse, store =
     if (renameProject && req.method === 'PATCH') {
       const data = await input(req);
       return json(res, 200, await store.renameProject(renameProject[1], data.title));
+    }
+    if (renameProject && req.method === 'DELETE') {
+      const data = await input(req);
+      const catalog = store.projectCatalog();
+      if (catalog.activeId === renameProject[1] && catalog.projects.length > 1 && context.studio?.alive()) {
+        const fallback = catalog.projects.find(project => project.id === 'project' && project.id !== renameProject[1])
+          ?? catalog.projects.find(project => project.id !== renameProject[1])!;
+        if (context.studio?.alive()) { await context.studio.close(); context.studio = undefined; }
+        await openProject(store, context, new URL(editorUrl).origin, (await store.get()).revision, { projectId: fallback.id }, renameProject[1]);
+      }
+      return json(res, 200, await store.deleteProject(renameProject[1], data.requestId));
     }
     const poster = url.pathname.match(/^\/api\/templates\/([a-z-]+)\/poster$/);
     if (poster && req.method === 'GET') {
@@ -799,7 +825,7 @@ if (isMain(import.meta.url)) {
       console.log(JSON.stringify(await editorRequest(editor, '/editor-api/preview', {}), null, 2));
     } else {
       const running = await startServer();
-      console.log(`Motion + Hyperframes Studio: http://localhost:${process.env.PORT || 4173}`);
+      console.log(`OpenMotion backend: http://127.0.0.1:${process.env.PORT || 4173}`);
       const stop = async () => { stopCommands(); await running.close(); process.exit(0); };
       process.once('SIGTERM', stop); process.once('SIGINT', stop);
     }

@@ -70,6 +70,7 @@ function parseCursor(value: string | undefined, kind: string, scope: string) {
 function tupleCompare(a: any[], b: any[]) { return a[0] === b[0] ? String(a[1]).localeCompare(String(b[1])) : a[0] - b[0]; }
 export type Phase1Context = {
   origin: () => string; nativeUrl: (projectId: string) => string | undefined;
+  prepareProjectDeletion?: () => Promise<void>;
   openProject: (projectId: string) => Promise<void>;
   mutation: <T>(task: () => Promise<T>) => Promise<T>;
   cancel: (projectId: string, jobId: string) => Promise<unknown>;
@@ -152,8 +153,25 @@ export class Phase1Service {
     if (previous) {
       if (previous.inputHash !== inputHash) throw new Error('REQUEST_ID_CONFLICT: 相同 requestId 不能使用不同输入');
       if (previous.state === 'completed') return { ...previous.result, ...(previous.result.job ? { job: await this.publicJob(previous.result.job.id) } : {}), replayed: true };
-      if (previous.state === 'failed') throw new Error(previous.error);
+      if (previous.state === 'failed') {
+        if (name === 'motion_delete_project' && !this.store.projectCatalog().projects.some(project => project.id === args.projectId)) {
+          const catalog = await this.store.deleteProject(args.projectId, args.requestId);
+          const result = { projectId: args.projectId, deleted: true, activeId: catalog.activeId, recovered: true };
+          await atomicJson(file, { ...previous, state: 'completed', result });
+          return result;
+        }
+        throw new Error(previous.error);
+      }
       // A lost reply must not turn into a second write or render.
+      if (name === 'motion_delete_project') {
+        if (!this.store.projectCatalog().projects.some(project => project.id === args.projectId)) {
+          const catalog = await this.store.deleteProject(args.projectId, args.requestId);
+          const result = { projectId: args.projectId, deleted: true, activeId: catalog.activeId, recovered: true };
+          await atomicJson(file, { ...previous, state: 'completed', result });
+          return result;
+        }
+        throw new Error('REQUEST_STATE_UNKNOWN: 删除请求未确认终态；请读取项目目录后再决定是否重试');
+      }
       if (args.projectId) {
         const index = await this.versions(args.projectId).index();
         const version = index.versions.find(item => item.requestId === args.requestId);
@@ -380,6 +398,17 @@ export class Phase1Service {
         const detail = await this.detail(record.projectId);
         return { ...detail, created: true, previewUrl: this.context.origin() + sessionPath(detail.sessionId, detail.projectId, { embedded: true }), creationComplete: true, filmComplete: false };
       } catch (error) { if (!registered) await rm(directory, { recursive: true, force: true }); throw error; }
+    });
+    if (name === 'motion_delete_project') return this.writeRequest(name, args, async () => {
+      const currentCatalog = this.store.projectCatalog();
+      if (currentCatalog.activeId === args.projectId && currentCatalog.projects.length > 1 && this.context.nativeUrl(args.projectId)) {
+        const fallback = currentCatalog.projects.find(project => project.id === 'project' && project.id !== args.projectId)
+          ?? currentCatalog.projects.find(project => project.id !== args.projectId)!;
+        await this.context.prepareProjectDeletion?.();
+        await this.context.openProject(fallback.id);
+      }
+      const catalog = await this.store.deleteProject(args.projectId, args.requestId);
+      return { projectId: args.projectId, deleted: true, activeId: catalog.activeId };
     });
     if (name === 'motion_open_preview') {
       if (args.action === 'record_display') {

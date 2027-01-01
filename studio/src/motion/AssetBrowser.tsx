@@ -1,13 +1,14 @@
 import { CreationEmblem, creationKinds } from './AssetCreationVisuals';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { assetMediaUrl, assetVersion, type AssetReference, type LibraryAsset, type AssetVersion } from '../../../shared/asset-library';
+import type { MediaCapability, Modality } from '../../../shared/gateway';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Select } from '../components/ui/Select';
 import { SettingsDialog } from './settingsPrimitives';
 import { assetRequest } from './assetClient';
-export const assetKinds = [{ id: 'all', label: 'All assets', icon: 'folder-open-line' }, { id: 'image', label: 'Images', icon: 'image-line' }, { id: 'video', label: 'Videos', icon: 'movie-line' }, { id: 'audio', label: 'Audio', icon: 'music-2-line' }] as const;
+export const assetKinds = [{ id: 'all', label: 'All assets', icon: 'folder-open-line' }, { id: 'image', label: 'Images', icon: 'image-line' }, { id: 'video', label: 'Videos', icon: 'movie-line' }, { id: 'music', label: 'Music', icon: 'music-2-line' }, { id: 'speech', label: 'Speech', icon: 'voiceprint-line' }, { id: 'audio', label: 'Audio files', icon: 'music-2-line' }] as const;
 export type AssetKind = typeof assetKinds[number]['id'] | 'trash';
 export const AssetPreview = memo(function AssetPreview({ asset, version = assetVersion(asset)!, controls = false }: { asset: LibraryAsset; version?: AssetVersion; controls?: boolean }) {
   return <AssetPreviewContent key={`${asset.id}/${version.id}`} asset={asset} version={version} controls={controls} />;
@@ -42,14 +43,14 @@ export function useAssetBrowser({ kind, revision = 0, active = true }: { kind: A
     if (!active) return;
     let cancelled = false; setLoading(true); setError(false);
     const timer = setTimeout(() => {
-      void assetRequest<{ assets: LibraryAsset[]; total: number; nextOffset: number | null }>({ action: 'list', ...(kind !== 'all' && kind !== 'trash' ? { modality: kind } : {}), trash: kind === 'trash', query, ...(source !== 'all' ? { source } : {}), sort, offset: page * 40, limit: 40 })
+      void assetRequest<{ assets: LibraryAsset[]; total: number; nextOffset: number | null }>({ action: 'list', ...(kind === 'image' || kind === 'video' || kind === 'audio' ? { modality: kind } : kind === 'music' || kind === 'speech' ? { modality: 'audio' as Modality, capability: kind as MediaCapability } : {}), trash: kind === 'trash', query, ...(source !== 'all' ? { source } : {}), sort, offset: page * 40, limit: 40 })
         .then(result => { if (!cancelled) setResult({ ...result, key: requestKey }); }).catch(() => { if (!cancelled) setError(true); }).finally(() => { if (!cancelled) setLoading(false); });
     }, query ? 180 : 0);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [active, kind, query, source, sort, page, revision, retry, requestKey]);
   return { kind, query, setQuery, source, setSource, sort, setSort, data, stale, loading: loading || (stale && !error), error, page, setPage, retry: () => setRetry(v => v + 1) };
 }
-type BrowserActions = { onOpen: (asset: LibraryAsset) => void; onCreate?: (kind: 'image' | 'video' | 'audio') => void; compact?: boolean; selectedId?: string };
+type BrowserActions = { onOpen: (asset: LibraryAsset) => void; onCreate?: (kind: MediaCapability) => void; compact?: boolean; selectedId?: string };
 export function AssetBrowser({ kind, revision, active, ...actions }: BrowserActions & { kind: AssetKind; revision?: number; active?: boolean }) {
   const browser = useAssetBrowser({ kind, revision, active });
   return <AssetBrowserContent browser={browser} {...actions} />;
@@ -67,7 +68,7 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
     <div className="om-asset-results" aria-busy={loading} inert={stale && !error}>
       {error ? <div className="om-empty"><RemixIcon name="error-warning-line" size={32} /><p>{t('Could not load assets')}</p><button className="om-button" onClick={retry}>{t('Retry')}</button></div>
         : !data ? <div className="om-asset-grid">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="om-asset-loading-card" />)}</div>
-        : !data?.assets.length && onCreate && !query && source === 'all' && kind !== 'trash' ? <div className="om-asset-welcome"><span className="om-creation-kicker">{t('YOUR NEXT CREATION STARTS HERE')}</span><h2 className="om-title">{t('One idea. Endless possibilities.')}</h2><p className="om-muted">{t('Upload your own media or create an image, video or audio asset.')}</p><div className="om-asset-starters">{creationKinds.filter(k => kind === 'all' || kind === k.id).map(item => <button className="om-creation-suggestion om-asset-starter" key={item.id} onClick={() => onCreate(item.id)}><CreationEmblem kind={item.id} /><strong>{t(item.title)}</strong><span className="om-muted">{t(item.hint)}</span><span className="om-asset-starter-action">{t(item.action)}<RemixIcon name="arrow-right-line" size={16} /></span></button>)}</div></div>
+        : !data?.assets.length && onCreate && !query && source === 'all' && kind !== 'trash' && kind !== 'audio' ? <div className="om-asset-welcome"><span className="om-creation-kicker">{t('YOUR NEXT CREATION STARTS HERE')}</span><h2 className="om-title">{t('One idea. Endless possibilities.')}</h2><p className="om-muted">{t('Create images, video, music or speech. Imported audio files stay together under Audio files.')}</p><div className="om-asset-starters">{creationKinds.filter(k => kind === 'all' || kind === k.id).map(item => <button className="om-creation-suggestion om-asset-starter" key={item.id} onClick={() => onCreate(item.id)}><CreationEmblem kind={item.id} /><strong>{t(item.title)}</strong><span className="om-muted">{t(item.hint)}</span><span className="om-asset-starter-action">{t(item.action)}<RemixIcon name="arrow-right-line" size={16} /></span></button>)}</div></div>
         : !data?.assets.length ? <div className="om-empty om-asset-empty"><RemixIcon name={kind === 'trash' ? 'delete-bin-line' : 'image-line'} size={40} /><h2 className="om-subtitle">{t(query || source !== 'all' ? 'No matching assets' : kind === 'trash' ? 'Trash is empty' : 'Your next idea starts here')}</h2><p className="om-muted">{t(kind === 'trash' ? 'Assets moved to trash can be restored.' : 'Upload your own media or create an image, video or audio asset.')}</p></div>
         : <><p className="om-muted">{t('{count} assets', { count: data.total })}</p><div className="om-asset-grid">{data.assets.map(asset => <div key={asset.id} className="om-asset-tile om-card"><button className="om-nav-item om-asset-open" onClick={() => onOpen(asset)} aria-label={asset.name} aria-current={selectedId === asset.id ? 'true' : undefined}>
           <AssetPreview asset={asset} /><span className="om-asset-tile-caption"><strong>{asset.name}</strong><span className="om-muted">{t(assetVersion(asset)?.source === 'upload' ? 'Uploaded' : 'Generated')} · V{asset.versions.findIndex(v => v.id === asset.currentVersionId) + 1}</span></span>

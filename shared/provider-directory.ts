@@ -1,8 +1,11 @@
 /** Settings contracts contain public metadata only. Credentials remain service-owned. */
-export const modelKinds = ['text', 'image', 'video', 'audio', 'embedding', 'reranker'] as const;
+export const modelKinds = ['text', 'image', 'video', 'music', 'speech', 'audio', 'embedding', 'reranker'] as const;
 export type ModelKind = typeof modelKinds[number];
 export type ProviderProtocol = 'openai' | 'anthropic' | 'google' | 'media' | 'account' | 'agent';
 export type ProviderCategory = 'account' | 'multimodal' | 'language' | 'media' | 'local' | 'custom';
+export const transportModes = ['system', 'direct', 'proxy'] as const;
+export type TransportMode = typeof transportModes[number];
+export type ProviderTransport = { transportMode: TransportMode; proxyUrl: string };
 export type ProviderDefinition = {
   id: string; label: string; protocol: ProviderProtocol; baseUrl: string;
   kinds: ModelKind[]; category: ProviderCategory; website?: string; docs?: string;
@@ -13,13 +16,14 @@ export type ProviderConnection = ProviderDefinition & {
   configured: boolean; enabled: boolean; available: boolean; custom: boolean;
   credentialSource: 'stored' | 'environment' | 'local-agent' | 'account' | 'none';
   reason: string;
-};
+} & Partial<ProviderTransport>;
 /** Keep registry internals and saved revisions outside the public connection payload. */
 export function publicProviderConnection(provider: ProviderConnection): ProviderConnection {
   const { id, label, protocol, baseUrl, kinds, category, website, docs, setupRequired, baseUrlEditable,
-    configured, enabled, available, custom, credentialSource, reason } = provider;
+    configured, enabled, available, custom, credentialSource, reason, transportMode, proxyUrl } = provider;
   return { id, label, protocol, baseUrl, kinds, category, website, docs, setupRequired, baseUrlEditable,
-    configured, enabled, available, custom, credentialSource, reason };
+    configured, enabled, available, custom, credentialSource, reason,
+    ...(transportMode ? { transportMode, proxyUrl } : {}) };
 }
 export const modelCapabilities = ['reasoning', 'tools'] as const;
 export const inputModalities = ['vision', 'audio', 'video'] as const;

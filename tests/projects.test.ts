@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { startServer } from '../server.ts';
-import { WorkspaceStore, createBlankProject } from '../workspace.ts';
+import { renderNext, startServer } from '../server.ts';
+import { WorkspaceStore, createBlankProject, type ExportJob } from '../workspace.ts';
 import { inspectProject, pluginRoot, startStudio } from '../hyperframes.ts';
 import { fixture } from './fixtures.ts';
 
@@ -68,6 +68,47 @@ test('default initialization refuses a partial initial project without replacing
   await writeFile(note, 'Keep this unfinished project');
   await assert.rejects(store.initialize(pluginRoot), /已有文件但缺少 index.html/);
   assert.equal(await readFile(note, 'utf8'), 'Keep this unfinished project');
+}, false));
+
+test('project deletion updates files, sessions and active selection with stable retries', () => fixture(async store => {
+  const firstId = crypto.randomUUID(), secondId = crypto.randomUUID();
+  await createBlankProject(store.projectDirectoryFor(firstId), pluginRoot, 'First');
+  await store.selectProject(firstId, { id: firstId, title: 'First' });
+  await createBlankProject(store.projectDirectoryFor(secondId), pluginRoot, 'Second');
+  await store.selectProject(secondId, { id: secondId, title: 'Second' });
+  const requestId = crypto.randomUUID();
+  const deleted = await store.deleteProject(secondId, requestId);
+  assert.equal(deleted.activeId, 'project');
+  assert.equal(deleted.projects.some(project => project.id === secondId), false);
+  await assert.rejects(readFile(path.join(store.projectDirectoryFor(secondId), 'index.html')));
+  assert.equal((await store.deleteProject(secondId, requestId)).activeId, 'project');
+  await assert.rejects(store.deleteProject(firstId, requestId), /REQUEST_ID_CONFLICT/);
+  assert.ok(store.projectCatalog().sessions!.every(session => session.artifacts.every(artifact => artifact.projectId !== secondId)));
+  await store.deleteProject(firstId, crypto.randomUUID());
+  await assert.rejects(store.deleteProject('project', crypto.randomUUID()), /至少保留一个项目/);
+}, false));
+
+test('HTTP project deletion requires a request ID and returns the new active project', () => fixture(async store => {
+  const id = crypto.randomUUID();
+  await createBlankProject(store.projectDirectoryFor(id), pluginRoot, 'HTTP delete');
+  await store.selectProject(id, { id, title: 'HTTP delete' });
+  const running = await startServer(store, 0);
+  try {
+    const origin = `http://127.0.0.1:${(running.server.address() as { port: number }).port}`;
+    const response = await fetch(origin + `/motion-api/projects/${id}`, { method: 'DELETE', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ requestId: crypto.randomUUID() }) });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).activeId, 'project');
+  } finally { await running.close(); }
+}, false));
+
+test('queued exports for a deleted project reach a terminal failure instead of crashing the worker', () => fixture(async store => {
+  const job: ExportJob = { id: crypto.randomUUID(), projectId: crypto.randomUUID(), revision: 'deleted-project', state: 'pending',
+    stage: 'queued', createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
+  await store.saveJob(job);
+  await renderNext(store, pluginRoot);
+  const result = await store.job(job.id);
+  assert.equal(result?.state, 'failed');
+  assert.match(result?.error ?? '', /项目已删除/);
 }, false));
 
 test('project sessions create blank editable projects, isolate uploads and restore the selected project after restart', { timeout: 180_000 }, () => fixture(async store => {

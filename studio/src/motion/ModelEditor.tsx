@@ -4,8 +4,8 @@ import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { SettingsDialog } from './settingsPrimitives';
 
-export const kindLabels: Record<ModelKind, string> = { text: 'Language', image: 'Image', video: 'Video', audio: 'Audio', embedding: 'Embedding', reranker: 'Reranker' };
-export const typeIcons: Record<ModelKind, string> = { text: 'text', image: 'image-line', video: 'film-line', audio: 'music-2-line', embedding: 'stack-line', reranker: 'equalizer-line' };
+export const kindLabels: Record<ModelKind, string> = { text: 'Language', image: 'Image', video: 'Video', music: 'Music', speech: 'Speech', audio: 'Audio', embedding: 'Embedding', reranker: 'Reranker' };
+export const typeIcons: Record<ModelKind, string> = { text: 'text', image: 'image-line', video: 'film-line', music: 'music-2-line', speech: 'voiceprint-line', audio: 'music-2-line', embedding: 'stack-line', reranker: 'equalizer-line' };
 const capabilityIcons = { reasoning: 'flashlight-line', tools: 'plug-line', vision: 'eye-line', audio: 'music-2-line', video: 'film-line' };
 export const capabilityLabels = { reasoning: 'Reasoning', tools: 'Tools', vision: 'Vision', audio: 'Audio', video: 'Video' };
 const limits = [
@@ -37,7 +37,7 @@ export function ModelEditor({ provider, model, onClose, save, onError }: { provi
     <button className="om-button om-disclosure" type="button" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}>{t('More settings')}<RemixIcon name={advanced ? 'arrow-up-line' : 'arrow-down-s-line'} size={15} /></button>
     {advanced && <div className="om-card-stack">
       <div className="om-card om-card-stack">
-        <div className="om-label">{t('Model type')}<div className="om-settings-tags">{modelKinds.filter(value => provider.protocol !== 'media' || ['image', 'video', 'audio'].includes(value)).map(value => <button type="button" className="om-button" key={value} aria-pressed={kind === value} disabled={Boolean(model) && ['media', 'agent', 'account'].includes(provider.protocol) && kind !== value} onClick={() => setKind(value)}><RemixIcon name={typeIcons[value]} size={14} />{t(kindLabels[value])}</button>)}</div></div>
+        <div className="om-label">{t('Model type')}<div className="om-settings-tags">{modelKinds.filter(value => provider.protocol !== 'media' || ['image', 'video', 'music', 'speech'].includes(value)).map(value => <button type="button" className="om-button" key={value} aria-pressed={kind === value} disabled={Boolean(model) && ['media', 'agent', 'account'].includes(provider.protocol) && kind !== value} onClick={() => setKind(value)}><RemixIcon name={typeIcons[value]} size={14} />{t(kindLabels[value])}</button>)}</div></div>
         <div className="om-label">{t('Model capabilities')}<div className="om-settings-tags">{modelCapabilities.map(value => <button type="button" className="om-button" key={value} aria-pressed={capabilities.includes(value)} onClick={() => setCapabilities(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value])}><RemixIcon name={capabilityIcons[value]} size={14} />{t(capabilityLabels[value])}</button>)}</div></div>
         <div className="om-label">{t('Input modalities')}<div className="om-settings-tags">{inputModalities.map(value => <button type="button" className="om-button" key={value} aria-pressed={inputs.includes(value)} onClick={() => setInputs(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value])}><RemixIcon name={capabilityIcons[value]} size={14} />{t(capabilityLabels[value])}</button>)}</div></div>
       </div>

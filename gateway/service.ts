@@ -3,19 +3,21 @@ import { constants } from 'node:fs';
 import { copyFile, link, lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkspaceStore } from '../workspace.ts';
-import { mediaProviders, modalities, type Agent, type GenerateInput, type GenerationJob, type GatewayStatus, type Model, type Modality, type ProviderId, type ProviderState } from '../shared/gateway.ts';
+import { mediaCapability, mediaCapabilities, mediaProviders, modalities, type Agent, type GenerateInput, type GenerationJob, type GatewayStatus, type Model, type Modality, type ProviderId, type ProviderState } from '../shared/gateway.ts';
+import type { ModelKind, ProviderTransport } from '../shared/provider-directory.ts';
 import { builtinModels, discoverModels, modelKey, providerIds, providerLabels, validModelId } from './catalog.ts';
 import { detectAgents, generateCodexImage } from './agents.ts';
-import { downloadMedia, mediaType, publicProviderFetch, ProviderError, type Fetcher } from './network.ts';
+import { apiJson, downloadMedia, mediaType, publicProviderFetch, ProviderError, type Fetcher } from './network.ts';
 import { providerAdapters, waveSpeedModels } from './providers.ts';
 import { cloudModels } from './opendesign.ts';
-import { ProviderConnections, type GatewayConfig } from './connections.ts';
-import { isGatewayProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
+import { gatewayOrigin, ProviderConnections, providerTransport, type GatewayConfig } from './connections.ts';
+import { normalizeProviderTransport, withProviderTransport } from './provider-transport.ts';
+import { isGatewayProvider, isLocalMediaProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { compatibleProvider } from './compatible.ts';
 import { OpenDesignAccount } from './account.ts';
 import { AssetLibrary } from './asset-library.ts';
 import { requireLibraryMediaRuntime } from './asset-probe.ts';
-import { generationOptions, validateGenerationOptions } from '../shared/generation-options.ts';
+import { generationOptions, localMusicEndpoint, localMusicStyle, validateGenerationOptions } from '../shared/generation-options.ts';
 import { MAX_ASSET_BYTES } from '../shared/asset-limits.ts';
 
 type Options = { fetcher?: Fetcher; detect?: () => Promise<Agent[]>; codex?: typeof generateCodexImage; download?: typeof downloadMedia; pollMs?: number };
@@ -70,6 +72,28 @@ export class ModelGateway {
     await this.connections.configure(id, input);
     return this.status();
   }
+  async testProviderConnection(providerId: unknown, input: Record<string, unknown>) {
+    const definition = typeof providerId === 'string' ? registeredProvider(providerId) : undefined;
+    if (!definition?.defaultTransportMode) throw new Error('Connection testing is not available for this provider');
+    const id = definition.id;
+    const savedTransport = providerTransport(id, (await this.config()).providers[id])!;
+    const transport = normalizeProviderTransport(input, savedTransport);
+    const apiKey = typeof input.apiKey === 'string' && input.apiKey.trim() ? input.apiKey.trim() : await this.connections.credential(id);
+    if (!apiKey) throw new Error('Enter and save an API key before testing this connection');
+    const baseUrl = typeof input.baseUrl === 'string' && input.baseUrl.trim() ? gatewayOrigin(id, input.baseUrl) : await this.connections.baseUrl(id);
+    if (!baseUrl) throw new Error('Provider API origin is required');
+    if (!definition.baseUrlEditable && baseUrl !== definition.baseUrl) throw new Error('This provider uses its built-in API origin');
+    const path = id === 'volcengine' ? '/api/v3/models'
+      : id === 'qwen' ? '/compatible-mode/v1/models'
+      : id === 'minimax-media' ? '/v1/models' : '/v1beta/models';
+    const body = await withProviderTransport(transport, definition.baseUrlEditable ? undefined : definition.baseUrl,
+      fetcher => apiJson(fetcher, baseUrl.replace(/\/$/, '') + path, {
+      method: 'GET', headers: id === 'gemini-media' ? { 'x-goog-api-key': apiKey } : { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000),
+    }), publicProviderFetch, this.options.fetcher);
+    const models = body?.data ?? body?.models;
+    if (!Array.isArray(models)) throw new Error('Provider returned an unexpected model-list response');
+    return { ok: true, modelCount: models.length };
+  }
   private cloudOrigin() { return this.connections.baseUrl('opendesign'); }
   async agents(refresh = false) {
     if (!refresh && this.agentCache && Date.now() - this.agentCache.time < 30_000) return this.agentCache.agents;
@@ -81,12 +105,17 @@ export class ModelGateway {
     const overrides = await this.connections.modelOverrides();
     return [...new Map([...builtinModels, ...cached, ...(await this.config()).customModels, ...await this.connections.mediaModels(), ...await this.account.mediaModels()].map(model => [model.id, model])).values()].map(model => {
       const merged = { ...model, ...overrides[model.id] };
-      return { ...merged, generationOptions: generationOptions(merged) };
+      if (merged.id === localMusicEndpoint && merged.defaults?.style !== undefined) {
+        merged.defaults = { ...merged.defaults, style: localMusicStyle(merged.defaults.style) };
+      }
+      const capability = mediaCapability(merged);
+      return { ...merged, ...(capability !== 'audio' ? { capability } : {}), generationOptions: generationOptions(merged) };
     });
   }
-  async listModels(input: { provider?: unknown; modality?: unknown; query?: unknown; refresh?: unknown; offset?: unknown; limit?: unknown } = {}) {
+  async listModels(input: { provider?: unknown; modality?: unknown; capability?: unknown; query?: unknown; refresh?: unknown; offset?: unknown; limit?: unknown } = {}) {
     if (input.provider !== undefined && input.provider !== 'account' && !providerIds.includes(input.provider as string) && !(await this.connections.list()).some(p => p.id === input.provider)) throw new Error('Unknown model provider');
     if (input.modality !== undefined) modality(input.modality);
+    if (input.capability !== undefined && ![...mediaCapabilities, 'audio'].includes(input.capability as any)) throw new Error('Unknown media capability');
     if (input.query !== undefined && (typeof input.query !== 'string' || input.query.length > 200)) throw new Error('Invalid model search');
     if (input.refresh !== undefined && typeof input.refresh !== 'boolean') throw new Error('refresh must be boolean');
     const warnings: string[] = [];
@@ -105,7 +134,8 @@ export class ModelGateway {
             const key = (await this.credential(id)).key;
             return key ? await waveSpeedModels(key, this.options.fetcher ?? fetch) : [];
           }
-          return await discoverModels(id, String(input.query ?? ''), this.options.fetcher ?? fetch);
+          if (id === 'atlascloud' || id === 'fal') return await discoverModels(id, String(input.query ?? ''), this.options.fetcher ?? fetch);
+          return builtinModels.filter(model => model.provider === id);
         }
         catch { warnings.push(`${providerLabels[id]} catalogue unavailable; showing cached and built-in models`); return []; }
       }));
@@ -117,6 +147,7 @@ export class ModelGateway {
     }
     const query = String(input.query ?? '').toLowerCase();
     const all = (await this.models()).filter(model => (!input.provider || model.provider === input.provider) && (!input.modality || model.modality === input.modality)
+      && (input.capability === undefined || mediaCapability(model) === input.capability)
       && (!query || `${model.id} ${model.label} ${model.mode} ${model.description ?? ''}`.toLowerCase().includes(query)));
     const offset = input.offset ?? 0, limit = input.limit ?? 100;
     if (!Number.isInteger(offset) || Number(offset) < 0 || !Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > 100) throw new Error('Invalid model pagination');
@@ -126,21 +157,26 @@ export class ModelGateway {
   async registerModel(input: { provider?: unknown; modelId?: unknown; label?: unknown; modality?: unknown; mode?: unknown; defaults?: unknown }) {
     providerId(input.provider); validModelId(input.modelId); modality(input.modality);
     if (input.provider === 'codex') throw new Error('Codex exposes its built-in image model only');
+    if (isLocalMediaProvider(input.provider)) throw new Error('Local Audio exposes its built-in models only');
     if (typeof input.label !== 'string' || !input.label.trim() || input.label.length > 180) throw new Error('A model label is required');
     if (typeof input.mode !== 'string' || !/^[a-z-]{3,60}$/.test(input.mode)) throw new Error('A generation mode is required');
     const model: Model = { id: modelKey(input.provider, input.modelId), provider: input.provider, modelId: input.modelId, label: input.label.trim(),
-      modality: input.modality, mode: input.mode, source: 'custom', defaults: parameters(input.defaults) };
+      modality: input.modality, mode: input.mode,
+      ...(input.modality === 'audio' && input.mode === 'text-to-speech' ? { capability: 'speech' as const }
+        : input.modality === 'audio' && input.mode === 'text-to-audio' ? { capability: 'music' as const }
+          : input.modality !== 'audio' ? { capability: input.modality } : {}),
+      source: 'custom', defaults: parameters(input.defaults) };
     await this.connections.saveMediaModel(model);
     return { model };
   }
   async setRoute(kind: unknown, modelId: unknown) {
-    modality(kind);
-    if (modelId !== null && !(await this.models()).some(m => m.id === modelId && m.modality === kind)) throw new Error('Route must select a model of the same modality');
-    await this.connections.setDefault(kind, modelId as string | null);
+    if (![...mediaCapabilities, 'audio'].includes(kind as any)) throw new Error('Unknown model capability');
+    if (modelId !== null && !(await this.models()).some(m => m.id === modelId && (kind === 'audio' ? m.modality === 'audio' : mediaCapability(m) === kind))) throw new Error('Route must select a model of the same modality and capability');
+    await this.connections.setDefault(kind as ModelKind, modelId as string | null);
     return this.status();
   }
   async status(refreshAgents = false): Promise<GatewayStatus> {
-    const [config, agents, models] = await Promise.all([this.config(), this.agents(refreshAgents), this.models()]);
+    const [config, agents, models, savedDefaults] = await Promise.all([this.config(), this.agents(refreshAgents), this.models(), this.connections.defaults()]);
     const providers: ProviderState[] = await Promise.all(providerIds.map(async id => {
       const saved = config.providers[id] ?? {};
       const enabled = saved.enabled !== false;
@@ -149,6 +185,10 @@ export class ModelGateway {
         return { id, label: providerLabels[id], enabled, configured: !!agent?.authenticated, available: enabled && !!agent?.available,
           credentialSource: 'local-agent', verification: 'unverified', reason: !enabled ? 'Disabled' : agent?.reason ?? 'Not detected' };
       }
+      if (isLocalMediaProvider(id)) return {
+        id, label: providerLabels[id], enabled, configured: true, available: enabled, credentialSource: 'none', verification: 'unverified',
+        reason: enabled ? 'Ready without an API key' : 'Disabled',
+      };
       const credentials = await this.credential(id);
       const definition = registeredProvider(id)!;
       const baseUrl = definition.baseUrlEditable ? await this.connections.baseUrl(id) : undefined;
@@ -156,18 +196,30 @@ export class ModelGateway {
       const verification = credentials.key && saved.keyHash === hash(credentials.key) ? saved.verification ?? 'unverified' : 'unverified';
       return { id, label: providerLabels[id], enabled: active && enabled, configured: !!credentials.key, available: active && enabled && (!definition.baseUrlEditable || !!baseUrl) && verification !== 'rejected',
         ...(definition.baseUrlEditable ? { baseUrl: baseUrl ?? '' } : {}),
-        credentialSource: credentials.source, verification, checkedAt: saved.checkedAt,
+        ...providerTransport(id, saved), credentialSource: credentials.source, verification, checkedAt: saved.checkedAt,
         reason: !active ? 'API key required' : !enabled ? 'Disabled' : definition.baseUrlEditable && !baseUrl ? `${definition.label} API origin required` : verification === 'rejected' ? 'Credentials or permissions rejected; update the key' : verification === 'verified' ? 'A generation request succeeded with this key' : 'Configured; availability and quota are checked when generating' };
     }));
     providers.push(...await this.connections.states());
     const account = await this.account.summary();
     providers.push({ id: 'account', label: registeredProvider('account')!.label, enabled: account.state === 'signed-in', configured: account.state === 'signed-in', available: account.state === 'signed-in', credentialSource: 'account', verification: 'unverified', reason: account.state === 'signed-in' ? 'Included with your account' : account.state === 'reauth-required' ? 'OpenDesign sign-in expired; sign in again to use your account models' : 'Sign in to use your account models' });
+    const routes = { ...Object.fromEntries(mediaCapabilities.flatMap(capability => typeof savedDefaults[capability] === 'string' ? [[capability, savedDefaults[capability]]] : [])), ...config.routes };
+    const generationCapabilities = mediaCapabilities.map(capability => {
+      const kind: Modality = capability === 'music' || capability === 'speech' ? 'audio' : capability;
+      const available = models.filter(model => mediaCapability(model) === capability && providers.find(p => p.id === model.provider)?.available);
+      const legacyRoute = kind === 'audio' && config.routes.audio && available.some(model => model.id === config.routes.audio) ? config.routes.audio : undefined;
+      const route = routes[capability] ?? legacyRoute;
+      const selected = route ? available.find(model => model.id === route) : available[0];
+      return { capability, modality: kind, available: available.length > 0, modelIds: available.map(model => model.id), selectedModelId: selected?.id };
+    });
+    for (const capability of generationCapabilities) {
+      if (!routes[capability.capability] && config.routes.audio === capability.selectedModelId) routes[capability.capability] = config.routes.audio;
+    }
     const capabilities = modalities.map(kind => {
       const available = models.filter(model => model.modality === kind && providers.find(p => p.id === model.provider)?.available);
       const selected = config.routes[kind] ? available.find(m => m.id === config.routes[kind]) : available.find(m => m.mode.startsWith('text-to-'));
       return { modality: kind, available: available.length > 0, modelIds: available.map(m => m.id), selectedModelId: selected?.id };
     });
-    return { providers, agents, routes: config.routes, capabilities };
+    return { providers, agents, routes, generationCapabilities, capabilities };
   }
   async getJob(id: unknown) {
     if (!uuid(id)) throw new Error('Invalid generation job ID');
@@ -199,11 +251,16 @@ export class ModelGateway {
     if (input.idempotencyKey !== undefined && (typeof input.idempotencyKey !== 'string' || !/^[\w-]{1,100}$/.test(input.idempotencyKey))) throw new Error('Invalid idempotency key');
     if (input.usage && (typeof input.usage !== 'object' || Object.entries(input.usage).some(([key, value]) => !['compositionId', 'elementId', 'property'].includes(key) || typeof value !== 'string' || value.length > 240))) throw new Error('Invalid editor usage context');
     const status = await this.status();
-    const selected = input.model ?? status.routes[input.modality] ?? status.capabilities.find(c => c.modality === input.modality)?.selectedModelId;
+    const requestedCapability = input.capability ?? (input.mode === 'text-to-speech' ? 'speech' : input.mode === 'text-to-audio' ? 'music' : undefined);
+    if (input.capability && (input.modality === 'audio' ? !['music', 'speech'].includes(input.capability) : input.modality !== input.capability)) throw new Error('Generation capability does not match media modality');
+    const routeCapability = requestedCapability ?? (input.modality === 'audio' && input.mode ? mediaCapability({ modality: input.modality, mode: input.mode }) : input.modality);
+    const selected = input.model ?? status.routes[routeCapability]
+      ?? (requestedCapability ? status.generationCapabilities.find(item => item.capability === requestedCapability)?.selectedModelId : undefined)
+      ?? status.routes[input.modality] ?? status.capabilities.find(c => c.modality === input.modality)?.selectedModelId;
     let model = (await this.models()).find(m => m.id === selected && m.modality === input.modality);
     if (!model && typeof selected === 'string') {
       const colon = selected.indexOf(':'), provider = mediaProviders.find(id => id === selected.slice(0, colon)), modelId = selected.slice(colon + 1);
-      if (provider) {
+      if (provider && !isLocalMediaProvider(provider)) {
         validModelId(modelId);
         model = { id: selected, provider, modelId, label: modelId, modality: input.modality, mode: input.mode ?? `text-to-${input.modality}`, source: 'custom' };
       }
@@ -212,10 +269,16 @@ export class ModelGateway {
     if (input.mode && input.mode !== `text-to-${input.modality}` && !(input.modality === 'audio' && input.mode === 'text-to-speech')) throw new Error('Generation mode does not match modality');
     // An account model runs one connector command, so its catalogue mode is fixed (speech and music share `audio`).
     if (model?.provider === 'account' && input.mode && input.mode !== model.mode) throw new Error('Generation mode does not match the selected account model');
-    if (model && input.mode) model = { ...model, mode: input.mode };
+    if (model && isLocalMediaProvider(model.provider) &&
+        ((input.mode && input.mode !== model.mode) || (requestedCapability && requestedCapability !== mediaCapability(model)))) {
+      throw new Error('Generation mode or capability does not match the selected Local Audio model');
+    }
+    if (model && input.mode) model = { ...model, mode: input.mode,
+      ...(model.modality === 'audio' ? { capability: requestedCapability ?? mediaCapability({ modality: model.modality, mode: input.mode }) as 'music' | 'speech' } : {}) };
+    if (model && requestedCapability && mediaCapability(model) !== requestedCapability) throw new Error('Selected model does not match the requested capability');
     if (model?.provider === 'opendesign' && input.modality === 'audio' && model.mode !== 'text-to-speech') throw new Error('OpenDesign Cloud currently supports speech audio only');
     const projectId = input.library ? undefined : input.projectId ?? this.store.projectCatalog().activeId;
-    const requestHash = hash(JSON.stringify({ projectId, library: input.library, model: input.model ?? null, modality: input.modality, prompt: input.prompt, parameters: params, mode: input.mode, usage: input.usage, ...(input.referenceAsset ? { referenceAsset: input.referenceAsset } : {}) }));
+    const requestHash = hash(JSON.stringify({ projectId, library: input.library, model: input.model ?? null, modality: input.modality, ...(input.capability ? { capability: input.capability } : {}), prompt: input.prompt, parameters: params, mode: input.mode, usage: input.usage, ...(input.referenceAsset ? { referenceAsset: input.referenceAsset } : {}) }));
     return this.store.lock(async () => {
       if (!input.library) {
         if (!this.store.projectCatalog().projects.some(p => p.id === projectId)) throw new Error('Project not found');
@@ -233,6 +296,7 @@ export class ModelGateway {
       if (jobs.filter(j => j.state === 'queued' || j.state === 'running').length >= 20) throw new Error('Generation queue is full (20 jobs)');
       const job: GenerationJob = { id: randomUUID(), saveToLibrary: true, ...(input.library ? { library: { ...input.library, createNew: !input.library.assetId, assetId: input.library.assetId ?? randomUUID() } } : { projectId }), state: 'queued', modality: input.modality, prompt: input.prompt.trim(), model,
         ...(model.provider === 'account' ? { providerOrigin: await this.account.identity() } : model.provider === 'opendesign' ? { providerOrigin: await this.cloudOrigin() }
+          : isMediaProvider(model.provider) && registeredProvider(model.provider)?.baseUrlEditable ? { providerOrigin: await this.connections.baseUrl(model.provider) }
           : !isGatewayProvider(model.provider) ? { providerOrigin: await this.connections.baseUrl(model.provider) } : {}),
         ...(!isGatewayProvider(model.provider) && model.provider !== 'account' ? { providerRevision: await this.connections.identity(model.provider) } : {}),
         parameters: params, usage: input.usage, idempotencyKey: input.idempotencyKey, requestHash,
@@ -349,6 +413,7 @@ export class ModelGateway {
   private async run(job: GenerationJob, controller: AbortController) {
     const dir = path.join(this.root, 'work', job.id);
     let key = '';
+    let transport: ProviderTransport | undefined;
     let retained = !!job.savePending;
     const timeout = setTimeout(() => controller.abort(new Error('Generation timed out')), 15 * 60_000);
     let checking = false;
@@ -368,6 +433,7 @@ export class ModelGateway {
         const provider = (await this.status()).providers.find(p => p.id === job.model.provider);
         if (!provider?.available) throw new Error('Provider is no longer available');
         if (job.model.provider === 'opendesign' && job.providerOrigin !== await this.cloudOrigin()) throw new Error('Provider API origin changed; the queued task was not submitted');
+        if (isMediaProvider(job.model.provider) && registeredProvider(job.model.provider)?.baseUrlEditable && job.providerOrigin !== await this.connections.baseUrl(job.model.provider)) throw new Error('Provider API origin changed; the queued task was not submitted');
         if (job.model.provider !== 'account' && !isGatewayProvider(job.model.provider) && job.providerOrigin !== await this.connections.baseUrl(job.model.provider)) throw new Error('Provider API origin changed; the queued task was not submitted');
         if (job.model.provider !== 'account' && !isGatewayProvider(job.model.provider) && (job.providerRevision !== await this.connections.identity(job.model.provider) || !(await this.connections.mediaModels()).some(model => model.id === job.model.id))) throw new Error('Provider or model configuration changed; the queued task was not submitted');
         await requireLibraryMediaRuntime();
@@ -382,11 +448,17 @@ export class ModelGateway {
           buffers = [await (this.options.codex ?? generateCodexImage)(job.prompt + (Object.keys(imageOptions).length ? '\nImage options: ' + JSON.stringify(imageOptions) : ''), dir, controller.signal, reference)];
         } else {
           const adapter = isMediaProvider(job.model.provider) ? providerAdapters[job.model.provider] : compatibleProvider;
-          const urls = await adapter.generate(job, { key, baseUrl: job.providerOrigin, fetcher: this.options.fetcher ?? fetch, signal: controller.signal, progress, pollMs: this.options.pollMs });
-          await this.connections.verifyKey(job.model.provider, key, 'verified', job.providerOrigin);
-          await progress('downloading');
-          buffers = [];
-          for (const url of urls) buffers.push(Buffer.isBuffer(url) ? url : await (this.options.download ?? downloadMedia)(url, controller.signal));
+          const definition = registeredProvider(job.model.provider);
+          const baseUrl = job.providerOrigin ?? await this.connections.baseUrl(job.model.provider);
+          transport = provider.transportMode ? { transportMode: provider.transportMode, proxyUrl: provider.proxyUrl ?? '' } : undefined;
+          buffers = await withProviderTransport(transport, definition?.baseUrlEditable ? undefined : definition?.baseUrl, async (fetcher, download) => {
+            const urls = await adapter.generate(job, { key, baseUrl, fetcher, signal: controller.signal, progress, pollMs: this.options.pollMs });
+            await this.connections.verifyKey(job.model.provider, key, 'verified', job.providerOrigin, transport);
+            await progress('downloading');
+            const files: Buffer[] = [];
+            for (const url of urls) files.push(Buffer.isBuffer(url) ? url : await (this.options.download ?? download)(url, controller.signal));
+            return files;
+          }, fetch, this.options.fetcher);
         }
         await progress('downloading');
         files = [];
@@ -419,7 +491,7 @@ export class ModelGateway {
             const existing = await library.get(targetId).catch(error => { if (error.message !== 'ASSET_NOT_FOUND') throw error; return undefined; });
             const asset = await library.addLocked(prepared[index], { assetId: existing?.id, createId: targetId,
               name: job.library?.title || job.prompt.replace(/\s+/g, ' ').trim().slice(0, 80), expectedModality: job.modality,
-              version: { source: 'generated', prompt: job.prompt, model: job.model.id, parameters: job.parameters, references: job.library?.references ?? [],
+              version: { source: 'generated', prompt: job.prompt, model: job.model.id, mode: job.model.mode, ...(mediaCapability(job.model) !== 'audio' ? { capability: mediaCapability(job.model) as 'image' | 'video' | 'music' | 'speech' } : {}), parameters: job.parameters, references: job.library?.references ?? [],
                 parentVersionId: job.library?.parentVersionId, jobId: job.id, requestId: `${job.id}-${index}`, requestHash: file.sha256, conversationId: job.library?.conversationId } });
             const version = asset.versions.find(v => v.requestId === `${job.id}-${index}`)!;
             current.libraryAssets.push({ assetId: asset.id, versionId: version.id });
@@ -454,7 +526,7 @@ export class ModelGateway {
         });
       } finally { await Promise.all(prepared.map(file => rm(file.file, { force: true }))); }
     } catch (error) {
-      if (error instanceof ProviderError && (error.status === 401 || error.status === 403)) await this.connections.verifyKey(job.model.provider, key, 'rejected', job.providerOrigin);
+      if (error instanceof ProviderError && (error.status === 401 || error.status === 403)) await this.connections.verifyKey(job.model.provider, key, 'rejected', job.providerOrigin, transport);
       await this.store.lock(async () => {
         const current = await this.getJob(job.id); if (current.state !== 'running') return;
         const unavailable = error instanceof Error && error.message.startsWith('SAVE_NOT_AVAILABLE:');
