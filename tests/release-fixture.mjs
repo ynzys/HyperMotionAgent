@@ -25,7 +25,7 @@ export async function candidateFixture(t, branch = 'main', options = {}) {
     locks: { npm: await sha256(path.join(app, 'package-lock.json')), native: await sha256(path.join(app, 'scripts/runtime-lock.json')) },
     runtime: { targets: { mac: { platform: 'darwin', arch: 'arm64' } } } };
   await writeJSON(path.join(pkg, 'payload/release-npm.json'), manifest);
-  await writeJSON(path.join(pkg, 'package.json'), { name: '@openmotion/app', version, private: false, bin: { openmotion: 'scripts/npm-installer.mjs' } });
+  await writeJSON(path.join(pkg, 'package.json'), { name: 'hypermotion', version, private: false, bin: { hypermotion: 'scripts/npm-installer.mjs' } });
   const tgz = path.join(build, `openmotion-app-${version}.tgz`);
   await runFile('tar', ['-czf', tgz, '-C', work, 'package']);
   await writeJSON(path.join(build, 'release-npm.json'), { ...manifest, installer: { url: './' + path.basename(tgz), sha256: await sha256(tgz) } });

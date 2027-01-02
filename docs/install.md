@@ -9,7 +9,7 @@ Repository installation defaults to the [source guide](../install.md). Use this 
 
 Follow the selected published guide and its recorded package/version, platform and host options. Do not guess a package version, execute unresolved `{{...}}` placeholders or apply newer source-only flags to an older package. Use the immutable version guide and exact package version for reproducible installation and troubleshooting. If the guide cannot be read, report the failure; do not silently switch to source or another channel.
 
-The published guide selects the current host's `openmotion setup --host` command. Codex, Claude Code, DeepSeek Harness and WorkBuddy have registration adapters; any other local Agent passes its own name, installs the same application and Skills, and registers the returned MCP entry itself ([other local Agents](npm-installation.md#other-local-agents)). Configure only that host and preserve existing projects, credentials and unrelated settings. [Platform recipes and recovery](npm-installation.md)
+The published guide selects the current host's `hypermotion setup --host` command. Codex, Claude Code, DeepSeek Harness, WorkBuddy and HyperAgent have registration adapters; other local Agents pass their own name and register the returned MCP entry themselves ([other local Agents](npm-installation.md#other-local-agents)). HyperAgent installs into its global data root and does not create an Agent Profile. Configure only the selected host and preserve existing projects, credentials and unrelated settings. [Platform recipes and recovery](npm-installation.md)
 
 For **Codex only**, the repository bootstrap also accepts an explicit pinned package:
 
@@ -17,7 +17,7 @@ For **Codex only**, the repository bootstrap also accepts an explicit pinned pac
 bash install.sh --package EXACT_PACKAGE_SPEC
 ```
 
-Replace `EXACT_PACKAGE_SPEC` with the exact `@openmotion/app@VERSION` from the selected release record. A reviewed HTTPS candidate or absolute local `.tgz` additionally requires `OPENMOTION_INSTALLER_SHA256` from its matching manifest. Setup options follow the package specification. With no arguments, `install.sh` still installs from source. Other hosts use the published guide's direct npm command.
+Replace `EXACT_PACKAGE_SPEC` with the exact package name and version recorded by the selected release. The new package identity is `hypermotion`, invoked as `hypermotion`; previously published packages retain their original command. A reviewed HTTPS candidate or absolute local `.tgz` additionally requires `OPENMOTION_INSTALLER_SHA256` from its matching manifest. Setup options follow the package specification. With no arguments, `install.sh` still installs from source. Other hosts use the published guide's direct npm command.
 
 <a id="installation-success-reply"></a>
 

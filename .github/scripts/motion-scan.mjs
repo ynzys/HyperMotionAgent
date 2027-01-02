@@ -145,7 +145,7 @@ export async function scanPackage(tgz, binary) {
     await unpackChecked(tgz, path.join(work, 'outer'));
     const outer = path.join(work, 'outer/package');
     const pkg = JSON.parse(await readFile(path.join(outer, 'package.json')));
-    assert.equal(pkg.name, '@openmotion/app'); assert.equal(pkg.private, false);
+    assert.equal(pkg.name, 'hypermotion'); assert.equal(pkg.private, false);
     const manifest = JSON.parse(await readFile(path.join(outer, 'payload/release-npm.json')));
     assert.equal(manifest.format, 'npm'); assert.equal(manifest.templateEnvironment, releaseTemplateEnvironment(pkg.version)); assert.equal(manifest.version, pkg.version);
     const appName = manifest.application.url.replace(/^\.\//, ''); assert.equal(path.basename(appName), appName);

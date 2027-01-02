@@ -10,7 +10,7 @@ A push or merge runs validation; it does not publish a package, advance npm tags
 
 The repository was renamed to `nexu-io/openmotion` on 2026-11-11, retaining repository ID `1235403234`, Git history and the `main` default branch. Repository guards, installation URLs and generated package links use the new address. Local clones should update their origin URL. Historical candidate receipts retain the former repository name and remain valid only through the current repository's authenticated artifact lookup and digest verification; new manual operations require `nexu-io/openmotion`. New candidate builds and manual publication/recovery require `main`; application source must be integrated there.
 
-Before the next npm publication, a package maintainer must verify or update the external trusted publisher for `@openmotion/app` in npm:
+Before publishing the renamed npm package, a package maintainer must configure and verify the external trusted publisher for `hypermotion` in npm. The existing `@openmotion/app` publisher identity applies only to legacy releases:
 
 | Setting | Value |
 | --- | --- |
@@ -28,6 +28,6 @@ Existing R2 secrets and variables stay with the same GitHub repository; never co
 
 The canonical installation-success reply contract and few-shots are in [docs/install-onboarding.md](install-onboarding.md#installation-success-reply), which is inlined into the guide template at [docs/templates/npm-install.md](templates/npm-install.md). Installers return that contract plus bounded real template summaries in the installation turn. The Agent defaults to one confirmed template, offers three for an explicit comparison request when available, and creates the exact selected template only after consent. A known template plus an explicit creation request continues directly. Registration is separate from current-chat loading and invitation display.
 
-To make those changes available through the website's existing short installation prompt, build and publish a new test candidate from `main`, then promote its matching DEV guide. The `/open-motion/dev/install.md` path and npm package name `@openmotion/app` stay the same; `dev` names the test channel, not the Git branch. Stable publication uses the stable guide separately. Never point a public guide at an unpublished version or claim that a source-only change has reached installed hosts.
+To make those changes available through the website's existing short installation prompt, build and publish a new test candidate from `main`, then promote its matching DEV guide. The `/open-motion/dev/install.md` path stays the same, while new candidates use the `hypermotion` npm package and CLI. `dev` names the test channel, not the Git branch. Stable publication uses the stable guide separately. Never point a public guide at an unpublished version or claim that a source-only change has reached installed hosts.
 
 Use the [release workflow manual](release-workflows.md) for exact-byte publication, native installation checks and snapshot recovery. Keep candidate validation, target-machine installation, real host invitation/creation and human audiovisual acceptance separate. Repository migration and green CI do not authorize publication. Historical registration began with [PR #222](https://github.com/nexu-io/openmotion/pull/222).

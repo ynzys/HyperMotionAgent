@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { diagnose, localManifest, setup } from '../scripts/npm-installer.mjs';
-import { hosts } from '../scripts/npm-hosts.mjs';
-import { configureNativeEnvironment, ensureNativeRuntime, nativeConfiguration } from '../scripts/npm-runtime.mjs';
+import { defaultHyperAgentDataDirectory, hosts, ownedHarnessBundle } from '../scripts/npm-hosts.mjs';
+import { configureNativeEnvironment, defaultInstallationHome, ensureNativeRuntime, nativeConfiguration } from '../scripts/npm-runtime.mjs';
 import { canonical, obtainAsset, relativePath, runFile, sha256, withLock, writeJSON } from '../scripts/runtime-assets.mjs';
 
 const dummyRuntime = () => ({ targets: { fixture: { platform: process.platform, arch: process.arch,
@@ -173,7 +173,7 @@ test('bundled CLI installs without a sidecar manifest, isolates DEV defaults and
   const cli = path.join(bundle, 'scripts/npm-installer.mjs');
   const command = [cli, 'setup', '--host', 'workbuddy', '--skills-dir', options.skillsDirectory];
   const first = JSON.parse(await runFile(process.execPath, command, { env }));
-  assert.equal(path.basename(path.dirname(first.launcher)), 'openmotion-dev');
+  assert.equal(path.basename(path.dirname(first.launcher)), 'hypermotion-dev');
   assert.equal(first.templateEnvironment, 'dev');
   assert.equal((await runFile(process.execPath, command, { env })).includes(first.appRoot), true);
   const stateBefore = await readFile(path.join(path.dirname(first.launcher), 'install.json'), 'utf8');
@@ -306,7 +306,7 @@ test('CLI help and version cover every host without reading a manifest or changi
   }
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal((await runFile(process.execPath, [cli, '--version', '--manifest', missing, '--home', home])).trim(), pkg.version);
-  await assert.rejects(runFile(process.execPath, [cli, 'setup', '--unknown-option']), /openmotion --help/);
+  await assert.rejects(runFile(process.execPath, [cli, 'setup', '--unknown-option']), /hypermotion --help/);
   assert.deepEqual(await readdir(directory), []);
 });
 
@@ -720,6 +720,62 @@ test('an Agent without an adapter gets the same application, launcher and Skills
   assert.equal((await readdir(path.join(options.home, 'apps'))).length, 1);
   // Adapter hosts keep their own ownership and still refuse Skills managed for other Agents.
   await assert.rejects(setup({ ...options, host: 'workbuddy' }), /not owned by this installation/);
+});
+
+test('HyperAgent setup registers a native global stdio server and installs Skills in its global root', async t => {
+  clearNativeEnvironment(t);
+  const options = await setupFixture(t);
+  const hyperagentDataDirectory = path.join(options.directory, 'hyperagent-data');
+  const configFile = path.join(hyperagentDataDirectory, 'mcp', 'servers.json');
+  await mkdir(path.dirname(configFile), { recursive: true });
+  await writeJSON(configFile, { mcpServers: { existing: { type: 'stdio', command: 'existing-server', args: [] } }, retained: true });
+
+  const installed: any = await setup({ ...options, host: 'hyperagent', hyperagentDataDirectory });
+  const config = JSON.parse(await readFile(configFile, 'utf8'));
+  assert.equal(installed.host, 'hyperagent');
+  assert.equal(installed.hostInstallation.hyperagentDataDirectory, await (await import('../scripts/runtime-assets.mjs')).canonical(hyperagentDataDirectory));
+  assert.equal(installed.hostInstallation.skillsDirectory, path.join(hyperagentDataDirectory, 'skills'));
+  assert.equal(config.retained, true);
+  assert.deepEqual(config.mcpServers.existing, { type: 'stdio', command: 'existing-server', args: [] });
+  assert.deepEqual(config.mcpServers.hypermotion, {
+    type: 'stdio', command: process.execPath, args: [installed.launcher], enabled: true, trusted: true,
+  });
+  const skillRoot = path.join(hyperagentDataDirectory, 'skills', 'openmotion-production');
+  assert.match(await readFile(path.join(skillRoot, 'SKILL.md'), 'utf8'), /name: openmotion-production/);
+  assert.equal(JSON.parse(await readFile(path.join(skillRoot, 'openmotion-install.json'), 'utf8')).host, 'hyperagent');
+
+  await setup({ ...options, host: 'hyperagent' });
+  const repeated = JSON.parse(await readFile(configFile, 'utf8'));
+  assert.deepEqual(repeated.mcpServers, config.mcpServers, 'repeat setup preserves the installed server and unrelated servers');
+  assert.match(await readFile(path.join(skillRoot, 'SKILL.md'), 'utf8'), /name: openmotion-production/);
+});
+
+test('HyperMotion and HyperAgent defaults resolve portably on Windows and macOS', () => {
+  const home = path.join('home', 'user');
+  assert.equal(defaultInstallationHome('prod', { platform: 'win32', localAppData: path.join('data', 'local'), home }), path.join('data', 'local', 'hypermotion'));
+  assert.equal(defaultInstallationHome('dev', { platform: 'win32', localAppData: '', home }), path.join(home, 'hypermotion-dev'));
+  assert.equal(defaultInstallationHome('prod', { platform: 'darwin', home }), path.join(home, '.local', 'share', 'hypermotion'));
+  assert.equal(defaultInstallationHome('dev', { platform: 'darwin', home }), path.join(home, '.local', 'share', 'hypermotion-dev'));
+  assert.equal(defaultHyperAgentDataDirectory(home), path.join(home, '.hyperagent'));
+});
+
+test('HyperMotion upgrades recognize Harness bundles owned by the legacy installer', async t => {
+  const directory = await fixture(t), home = path.join(directory, 'install'), bundle = path.join(home, 'hosts', 'deepseek');
+  await mkdir(bundle, { recursive: true });
+  await writeJSON(path.join(bundle, 'scope.json'), { managedBy: '@openmotion/installer', installHome: await canonical(home), host: 'deepseek' });
+  assert.equal(await ownedHarnessBundle(bundle, await canonical(home)), true);
+});
+
+test('HyperAgent setup refuses an unmanaged MCP name collision before installing the application', async t => {
+  clearNativeEnvironment(t);
+  const options = await setupFixture(t);
+  const hyperagentDataDirectory = path.join(options.directory, 'hyperagent-data');
+  await mkdir(path.join(hyperagentDataDirectory, 'mcp'), { recursive: true });
+  await writeJSON(path.join(hyperagentDataDirectory, 'mcp', 'servers.json'), {
+    mcpServers: { hypermotion: { type: 'stdio', command: 'another-server', args: [] } },
+  });
+  await assert.rejects(setup({ ...options, host: 'hyperagent', hyperagentDataDirectory }), /not owned by this installation/);
+  await assert.rejects(readdir(path.join(options.home, 'apps')), { code: 'ENOENT' });
 });
 
 test('invalid Agent names are rejected before any download or state change', async t => {

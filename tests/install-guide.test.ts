@@ -9,7 +9,7 @@ import { installationInstructions } from '../scripts/install-onboarding.mjs';
 import { fileURLToPath } from 'node:url';
 import { runFile } from '../scripts/runtime-assets.mjs';
 
-const pkg = { name: '@openmotion/app', version: '0.6.4-test.1', private: false, bin: { openmotion: 'scripts/npm-installer.mjs' } };
+const pkg = { name: 'hypermotion', version: '0.6.4-test.1', private: false, bin: { hypermotion: 'scripts/npm-installer.mjs' } };
 const manifest = { schemaVersion: 1, version: pkg.version, templateEnvironment: 'dev', commit: 'a'.repeat(40),
   application: { sha256: 'b'.repeat(64) }, locks: { npm: 'c'.repeat(64), native: 'd'.repeat(64) },
   runtime: { targets: { mac: { platform: 'darwin', arch: 'arm64' }, windows: { platform: 'win32', arch: 'x64', minimumOS: 'Windows 11' } } } };
@@ -76,9 +76,9 @@ test('guide rendering pins the exact npm package, built source and hash while re
   assert(text.includes('public Tools') && text.includes('production Skills'));
   assert(text.includes('new test versions embed DEV defaults') && !text.includes('does not select DEV templates'),
     'A generated test guide must not claim test versions skip DEV templates');
-  for (const host of ['codex', 'claude', 'deepseek', 'workbuddy']) assert(text.includes(`openmotion setup --host ${host}`), host);
+  for (const host of ['codex', 'claude', 'deepseek', 'workbuddy', 'hyperagent']) assert(text.includes(`hypermotion setup --host ${host}`), host);
   assert(text.includes('--profile PROFILE') && text.includes('Do not infer the current host'));
-  assert(text.includes('openmotion setup --host AGENT') && text.includes('agentRegistration') && text.includes('Never borrow another host\'s adapter'), 'Agents without an adapter must get their own setup route');
+  assert(text.includes('hypermotion setup --host AGENT') && text.includes('agentRegistration') && text.includes('Never borrow another host\'s adapter'), 'Agents without an adapter must get their own setup route');
   assert(text.includes(`/blob/${manifest.commit}/docs/npm-installation.md#npm-download-failures`), 'Network recovery must link to this package source');
   assert(text.includes('automatically try `https://registry.npmjs.org` then `https://registry.npmmirror.com`'), 'Network recovery must name the ordered automatic fallback');
   assert(text.includes('at most once per registry, counting the initial failed attempt'), 'Recovery must not retry the same registry indefinitely');
@@ -87,7 +87,7 @@ test('guide rendering pins the exact npm package, built source and hash while re
   assert(text.includes('Permission or checksum failures stop immediately') && text.includes('terminal handoff') && text.includes('A local tgz still needs npm access'), 'Retain fail-closed recovery, terminal handoff and the online dependency boundary');
   assert(text.includes(await installationInstructions(fileURLToPath(new URL('../', import.meta.url)))), 'Published guide must preserve the exact setup reply contract');
   assert.equal(record.channel, 'test'); assert.equal(record.candidate, false);
-  assert.equal(validateGuideSpec('openmotion', '0.6.4'), 'stable');
+  assert.equal(validateGuideSpec('hypermotion', '0.6.4'), 'stable');
   for (const name of ['https://evil.invalid/a', 'x;echo bad', '--script', '@bad/no/extra']) assert.throws(() => validateGuideSpec(name, pkg.version));
   assert.throws(() => validateGuideSpec(pkg.name, 'latest'));
   assert.throws(() => validateGuideIdentity({ ...pkg, private: true }, manifest), /public/);
@@ -198,11 +198,11 @@ test('moving guides use channel tags while immutable guides and current version 
   store.objects.set(store.plan.fixedKey, Buffer.from(exact));
   await publishGuide(directory, config, store);
   const current = store.objects.get(store.plan.fixedKey)!.toString();
-  assert(current.includes('@openmotion/app@test'));
-  assert(!current.includes('@openmotion/app@' + record.version));
+  assert(current.includes('hypermotion@test'));
+  assert(!current.includes('hypermotion@' + record.version));
   assert(current.includes('Current test version: ' + record.version));
   assert.equal(store.objects.get(store.plan.versionKey)!.toString(), exact);
-  assert(movingGuide(exact, { ...record, channel: 'stable' }).includes('@openmotion/app@latest'));
+  assert(movingGuide(exact, { ...record, channel: 'stable' }).includes('hypermotion@latest'));
   const count = store.writes.length;
   await publishGuide(directory, config, store); assert.equal(store.writes.length, count);
 });

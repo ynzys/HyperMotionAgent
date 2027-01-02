@@ -111,7 +111,7 @@ export async function sealCandidate(build, output, source, env = process.env) {
   await mkdir(output, { recursive: true });
   for (const name of [filename, 'release-npm.json', 'source-scan.json', 'package-scan.json', 'release-notes.md']) await cp(path.join(build, name), path.join(output, name));
   const guide = await generateInstallGuide(path.join(output, filename), output);
-  assert.equal(guide.packageName, '@openmotion/app'); assert.equal(guide.commit, env.MOTION_SOURCE_SHA);
+  assert.equal(guide.packageName, 'hypermotion'); assert.equal(guide.commit, env.MOTION_SOURCE_SHA);
   for (const name of ['source-scan.json', 'package-scan.json']) assert.equal((await json(path.join(output, name))).status, 'passed');
   const template = await readFile(new URL('../../docs/templates/release-record.md', import.meta.url), 'utf8');
   assert(template.includes('<!-- CANDIDATE_IDENTITY -->'), 'Acceptance template needs its generated identity marker');
@@ -190,7 +190,7 @@ async function verifyAuthorization(directory, inputs, env = process.env) {
 
 export async function verifyCandidate(directory, expectedSHA256, run) {
   const candidate = await json(path.join(directory, 'candidate.json'));
-  assert([2, 3].includes(candidate.schemaVersion), 'Unsupported candidate schema'); assert.equal(candidate.kind, 'motion-candidate'); assert.equal(candidate.packageName, '@openmotion/app');
+  assert([2, 3].includes(candidate.schemaVersion), 'Unsupported candidate schema'); assert.equal(candidate.kind, 'motion-candidate'); assert.equal(candidate.packageName, 'hypermotion');
   checkReleaseVersion(candidate.version);
   assert.equal(candidate.tgz, `openmotion-app-${candidate.version}.tgz`); assert.equal(candidate.tgzSHA256, expectedSHA256);
   assert.match(expectedSHA256, hashPattern); assert.match(candidate.sourceCommit, /^[a-f0-9]{40}$/);

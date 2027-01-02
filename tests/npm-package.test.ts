@@ -147,12 +147,13 @@ test('test npm artifacts contain their application, locked manifest and no bundl
     const metadata = await json(path.join(installer, 'package/package.json'));
     assert.equal(metadata.name, (await json('packages/npm/package.json')).name);
     assert.equal(metadata.publishConfig.tag, 'candidate'); assert.equal(metadata.publishConfig.access, 'public');
-    assert.equal(metadata.bin.openmotion, 'scripts/npm-installer.mjs');
-    const cli = path.join(installer, 'package', metadata.bin.openmotion);
+    assert.equal(metadata.name, 'hypermotion');
+    assert.equal(metadata.bin.hypermotion, 'scripts/npm-installer.mjs');
+    const cli = path.join(installer, 'package', metadata.bin.hypermotion);
     assert.equal((await runFile(process.execPath, [cli, '--version'])).trim(), version);
     const help = await runFile(process.execPath, [cli, 'setup', '--help']);
     assert(help.includes('--onboarding-output'), 'The prebuilt installer must expose the no-reload presentation route');
-    for (const host of ['codex', 'claude', 'deepseek', 'workbuddy']) assert(help.includes(host), host);
+    for (const host of ['codex', 'claude', 'deepseek', 'workbuddy', 'hyperagent']) assert(help.includes(host), host);
     await readFile(path.join(installer, 'package/LICENSE'));
     assert.deepEqual((await readdir(path.join(application, 'skills'))).sort(), [...packagedSkills].sort());
     assert.equal(release.skills.length, packagedSkills.length);

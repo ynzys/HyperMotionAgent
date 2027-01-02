@@ -65,7 +65,7 @@ test('stable stage, native acceptance, latest and exact/prod guides use the same
   await archiveRelease(f.directory, f.inputs, config, store);
   const exact = store.objects.get('open-motion/0.6.4/install.md').toString();
   const moving = store.objects.get('open-motion/install.md').toString();
-  assert(exact.includes('@openmotion/app@0.6.4')); assert(moving.includes('@openmotion/app@latest'));
+  assert(exact.includes('hypermotion@0.6.4')); assert(moving.includes('hypermotion@latest'));
   assert(![...store.objects.keys()].some(key => key.startsWith('open-motion/dev/')));
   const record = JSON.parse(store.objects.get('open-motion/0.6.4/release-record.json'));
   assert.equal(record.nativeChecks, 'passed-before-latest'); assert.equal(record.platformVerification.length, 2);

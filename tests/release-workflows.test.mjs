@@ -146,8 +146,8 @@ test('the sealed candidate detects tgz, guide, identity and provenance tampering
   assert(instructions.includes('npx --yes --package "./' + candidate.tgz + '"'));
   const [installation, acceptance] = instructions.split('\n## Video preparation and requested acceptance\n');
   assert.deepEqual([...installation.matchAll(/^\s*npx[^\n]+/gm)].map(match => match[0].trim()),
-    [`npx --yes --package "./${candidate.tgz}" -- openmotion setup --host HOST`], 'Default installation must not block on prepare');
-  assert(acceptance?.includes(`npx --yes --package "./${candidate.tgz}" -- openmotion prepare`), 'Requested video acceptance retains the exact local prepare command');
+    [`npx --yes --package "./${candidate.tgz}" -- hypermotion setup --host HOST`], 'Default installation must not block on prepare');
+  assert(acceptance?.includes(`npx --yes --package "./${candidate.tgz}" -- hypermotion prepare`), 'Requested video acceptance retains the exact local prepare command');
   assert(instructions.includes('Repeat the same explicit `--home` used for setup'));
   assert(!instructions.includes('{{'));
   assert(!checklist.includes('<!-- CANDIDATE_IDENTITY -->'));
@@ -247,7 +247,7 @@ test('a stale candidate or authorization from another run cannot publish or move
 test('test promotion does not wait for native reports and still protects the channel', async t => {
   const f = await candidateFixture(t); let writes = 0, tag = '0.6.4-test.1';
   const options = { env: f.env, fetcher: () => registry(f.candidate, true, tag)(), run: async (command, args) => {
-    assert.equal(command, 'npm'); assert.deepEqual(args.slice(0, 4), ['dist-tag', 'add', '@openmotion/app@' + f.candidate.version, 'test']);
+    assert.equal(command, 'npm'); assert.deepEqual(args.slice(0, 4), ['dist-tag', 'add', 'hypermotion@' + f.candidate.version, 'test']);
     writes++; tag = f.candidate.version;
   } };
   await rm(path.join(f.directory, 'registry-win32-x64.json'));

@@ -13,7 +13,8 @@ install_prebuilt() {
   node --input-type=module - "$motion_package" <<'JS'
 import assert from 'node:assert/strict';
 const spec = process.argv[2];
-if (spec.startsWith('@')) assert(/^@openmotion\/app@\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(spec), 'Pin an exact OpenMotion package version');
+if (spec.startsWith('@')) assert(/^@openmotion\/app@\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(spec), 'Pin an exact legacy OpenMotion package version');
+else if (/^hypermotion@/.test(spec)) assert(/^hypermotion@\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(spec), 'Pin an exact HyperMotion package version');
 else if (/^https?:/.test(spec)) {
   const url = new URL(spec);
   assert(!url.username && !url.password && (url.protocol === 'https:' || ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)), 'Use HTTPS; HTTP is limited to a loopback acceptance server');
@@ -35,8 +36,10 @@ import {readFileSync} from 'node:fs';
 assert.equal(createHash('sha256').update(readFileSync(process.argv[2])).digest('hex'), process.argv[3], 'Installer SHA256 mismatch; no code was executed');
 JS
   fi
-  npm exec --yes --package "$motion_package" -- openmotion setup --host codex "$@"
-  printf '[OpenMotion] prebuilt-install-total: %s seconds (download included)\n' "$((SECONDS - motion_started))"
+  local motion_cli=hypermotion
+  if [[ "$motion_package" == @openmotion/app@* ]]; then motion_cli=openmotion; fi
+  npm exec --yes --package "$motion_package" -- "$motion_cli" setup --host codex "$@"
+  printf '[HyperMotion] prebuilt-install-total: %s seconds (download included)\n' "$((SECONDS - motion_started))"
 }
 
 main() {

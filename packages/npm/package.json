@@ -1,5 +1,5 @@
 {
-  "name": "@openmotion/app",
+  "name": "hypermotion",
   "repository": { "type": "git", "url": "git+https://github.com/nexu-io/openmotion.git" },
   "version": "0.6.3-local.1",
   "private": true,
@@ -9,7 +9,7 @@
     "node": ">=22.18.0"
   },
   "bin": {
-    "openmotion": "scripts/npm-installer.mjs"
+    "hypermotion": "scripts/npm-installer.mjs"
   },
   "files": [
     "scripts/",

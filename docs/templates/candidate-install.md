@@ -16,7 +16,7 @@ This is a **local candidate installation guide**. It installs the complete `{{TG
 3. Use the **local tgz** with the selected host, with the isolation settings applied first:
 
    ```sh
-   npx --yes --package "./{{TGZ}}" -- openmotion setup --host HOST
+   npx --yes --package "./{{TGZ}}" -- hypermotion setup --host HOST
    ```
 
    Replace `HOST` with `codex`, `claude`, `deepseek` or `workbuddy`. Carry the explicit `--home`, `--data-dir`, `--skills-dir` and host-specific options from the platform recipe. Setup starts checked video-component downloads in the background. Do not run or wait for prepare to connect MCP, create/edit projects or open ordinary preview. Keep using this local package; no sidecar application/manifest download or source build is required.
@@ -29,7 +29,7 @@ Keep installation/host loading and video-component readiness as separate interna
 1. Run the blocking prepare command only when the tester explicitly asks to wait for all video components or before requested acceptance cases that need media import, automated capture or export:
 
    ```sh
-   npx --yes --package "./{{TGZ}}" -- openmotion prepare
+   npx --yes --package "./{{TGZ}}" -- hypermotion prepare
    ```
 
    Repeat the same explicit `--home` used for setup. Studio shows component preparation status and retry; successful checked components are reused. Preparing dependencies does not run an export or complete acceptance.

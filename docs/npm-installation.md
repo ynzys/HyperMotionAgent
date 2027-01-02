@@ -4,13 +4,13 @@
 
 For a download-once cold installation, build on the target machine with `node --experimental-strip-types scripts/package-npm.mjs OUTPUT_DIR --bundle-runtime`. This option installs locked production npm dependencies at build time and embeds them in an XZ application archive, omitting `.map` debug sidecars while retaining application sources, executable modules, declarations and licenses. The manifest pins OS/CPU and dependency lock SHA256. Setup rejects another target before changing installation state, verifies the embedded marker, lock and direct package versions, then skips dependency downloads. Select the exact reviewed artifact for the machine; this is not a universal package. Lightweight builds retain target-machine npm installation. Frontend libraries compiled into Studio are development dependencies; editing/export dependencies remain production dependencies. No browser/media binaries are added, and packaging does not publish anything.
 
-The npm tgz contains the installer, a prebuilt Motion application archive and its pinned release manifest. One `setup` installs the application, eleven public MCP Tools and five Skills for the selected host. No adjacent application archive or `--manifest` is needed. The application runs from a managed, writable directory, never from the npx cache; projects remain outside application/cache directories.
+The npm tgz contains the installer, a prebuilt Motion application archive and its pinned release manifest. One `setup` installs the application, eleven public MCP Tools and five Skills for the selected host. No adjacent application archive or `--manifest` is needed. The application runs from a managed, writable directory, never from the npx cache; projects remain outside application/cache directories. The new HyperMotion installer defaults to `%LOCALAPPDATA%\hypermotion` on Windows and `~/.local/share/hypermotion` on macOS.
 
 After successful host registration, setup starts/reuses the headless local service and returns `onboarding.preview` with a project-free template-library URL and host presentation handoff. The Agent opens that page immediately, using `openmotion_open_preview({target:"templates"})` when loaded or the returned URL before current-chat MCP discovery. Setup itself does not launch an OS browser. Preparing or browsing the library never initializes/selects a native project; Open and edit creates a copy only after user selection. A page-start failure is reported as `onboarding.preview.status=unavailable` without rolling back a successful installation or creating a fallback project. Browser-less hosts receive the actual link. Published packages keep the behavior embedded in their own source version.
 
 Codex setup now prepares the production welcome/cards document by default through the same flow as source setup and the desktop plugin setup Skill. No presentation flag is required. `--onboarding-output /absolute/chat-readable/openmotion-onboarding.html` remains an optional path override. The selected workspace contains the default document under `onboarding/`; the active host must publish the verified document into its explicitly permitted chat visualization directory, then deliver the published content reference and real template-library handoff. Preparation alone is not automatic visible delivery, and CLI registration does not run the desktop plugin callback. The renderer checks approved MP4s and source fingerprints, requires no development dependencies, and preserves the copyable-brief fallback. See the [shared presentation contract](install-onboarding.md#codex-inline-document-presentation-without-host-hot-reload).
 
-`@openmotion/app@0.6.4-test.6` is available from npm through the `test` channel. It was published separately after authorization; ordinary CI still does not publish packages. Its anonymous registry download, isolated macOS Codex setup, repeat setup, eleven MCP Tools and five Skills have been verified. Use the exact version for reproduction. See the [delivery record and known limitations](release-guide.md#published-test-candidate-064-test6), including the production template catalog and the registry's unexpected `latest` tag.
+The legacy package `@openmotion/app@0.6.4-test.6` remains available from npm through the `test` channel. It was published separately after authorization; ordinary CI still does not publish packages. Its anonymous registry download, isolated macOS Codex setup, repeat setup, eleven MCP Tools and five Skills have been verified. New source builds use the `hypermotion` package and CLI identity, but that package still requires a separately authorized publication. See the [legacy delivery record and known limitations](release-guide.md#published-test-candidate-064-test6), including the production template catalog and the registry's unexpected `latest` tag.
 
 Source `package.json` is the development baseline; the published artifact can have a different version. For example, source `0.6.3` can produce `0.6.4-test.6` without a stable `0.6.4` release. Packaging changes output identities only. Manual [candidate builds](release-workflows.md#1-build) accept an empty version and automatically generate the next patch plus a short `test.N` workflow counter (with an attempt suffix on reruns); publication keeps the exact accepted version.
 
@@ -18,11 +18,11 @@ All application environments and versions, including test/prerelease/local packa
 
 ## Public names and compatibility
 
-Source builds after the OpenMotion naming change register the plugin/MCP server as `openmotion` and advertise eleven `openmotion_*` Tools, five canonical `openmotion-*` production Skills, and `openmotion://` resources. The optional Library Skills are also prefixed with `openmotion-`. Previously published packages keep their original names until separately updated; a source change is not a release.
+The npm installer package and CLI are named `hypermotion`. HyperAgent registers the server as `hypermotion` in its global MCP configuration. The public capability contract continues to advertise `openmotion_*` Tools, five canonical `openmotion-*` production Skills, and `openmotion://` resources. Previously published `@openmotion/app` versions keep their original package and CLI names; a source change is not a release.
 
 - Old `motion_*` Tools, legacy session Tool names and `motion://` resources call the same handlers. Aliases are accepted but omitted from MCP discovery. API protocol 1 remains compatible with old and new backend Tool lists.
 - Retired Skill names (`motion-director`, `motion-production`, `motion-recreate`, `motion-template-to-video`, `motion-video-to-template`, `reference-video` and the unprefixed Library names) are removed. Update saved invocations and paths to `openmotion-*`; old explicit invocations no longer work. Re-run setup with the same host, home and Skills directory: bundled hosts replace the owned bundle, and flat hosts remove obsolete entries owned by this host/home. Foreign/unowned folders and other installations are preserved. Registration failure restores previous Skills and install state. Separately installed Library entries use the canonical helper described in [Skill migration](skills.md); customized or unowned legacy entries need manual review, not automatic deletion. Refresh host Skill discovery after upgrading.
-- New adapter/plugin packages and generated connection commands use `openmotion`. Existing `motion` MCP entries can still launch the runtime and use aliases; refresh/reconnect to load the canonical discovery list, or install the new `openmotion` plugin through the host. Do not overwrite an unrelated registration or create a second workspace to rename a connection.
+- New adapter/plugin packages and generated connection commands use `openmotion` for hosts whose existing contract is unchanged. The HyperAgent adapter uses the `hypermotion` MCP server ID. Existing `motion` MCP entries can still launch the runtime and use aliases; refresh/reconnect to load the canonical discovery list. Do not overwrite an unrelated registration or create a second workspace to rename a connection.
 - Project/session IDs, content revisions, request-ID deduplication, history, active exports, media/native caches, environment variable names and engine versions keep their existing contracts. New and old names use the same request identity, avoiding duplicate edits/renders during retry.
 
 
@@ -43,20 +43,20 @@ npm ci --no-audit --no-fund
 npm run package:npm -- dist/npm-test 0.6.4-test.1
 ```
 
-The version is an example. Use a new empty output directory for every candidate. Files include `openmotion-app-<version>.tgz`, the application archive, `release-npm.json` and SHA256 sidecars. Only the tgz is required by a consumer; the remaining files are delivery evidence and the explicit-manifest fallback. Copy the tgz alone to another directory to verify this property.
+The version is an example. Use a new empty output directory for every candidate. Files include `hypermotion-<version>.tgz`, the application archive, `release-npm.json` and SHA256 sidecars. Only the tgz is required by a consumer; the remaining files are delivery evidence and the explicit-manifest fallback. Copy the tgz alone to another directory to verify this property.
 
 An isolated macOS Codex installation:
 
 ```sh
-openmotion_tgz="/absolute/path/openmotion-app-0.6.4-test.1.tgz"
-openmotion_test="$HOME/Library/Application Support/OpenMotion-test/0.6.4-test.1"
-mkdir -p "$openmotion_test/profile" "$openmotion_test/workspace"
-export CODEX_HOME="$openmotion_test/profile"
-npx --yes --package "$openmotion_tgz" -- openmotion setup --host codex \
-  --home "$openmotion_test/app" --data-dir "$openmotion_test/data" \
-  --skills-dir "$openmotion_test/workspace/.agents/skills" &&
-npx --yes --package "$openmotion_tgz" -- openmotion prepare --home "$openmotion_test/app" &&
-cd "$openmotion_test/workspace" &&
+hypermotion_tgz="/absolute/path/hypermotion-0.6.4-test.1.tgz"
+hypermotion_test="$HOME/Library/Application Support/HyperMotion-test/0.6.4-test.1"
+mkdir -p "$hypermotion_test/profile" "$hypermotion_test/workspace"
+export CODEX_HOME="$hypermotion_test/profile"
+npx --yes --package "$hypermotion_tgz" -- hypermotion setup --host codex \
+  --home "$hypermotion_test/app" --data-dir "$hypermotion_test/data" \
+  --skills-dir "$hypermotion_test/workspace/.agents/skills" &&
+npx --yes --package "$hypermotion_tgz" -- hypermotion prepare --home "$hypermotion_test/app" &&
+cd "$hypermotion_test/workspace" &&
 codex
 ```
 
@@ -65,13 +65,13 @@ The acceptance recipe explicitly waits with `prepare` after setup. Ordinary inst
 Equivalent Windows PowerShell commands:
 
 ```powershell
-$motionTgz = 'C:\path\openmotion-app-0.6.4-test.1.tgz'
-$motionTest = Join-Path $env:LOCALAPPDATA 'OpenMotion-test\0.6.4-test.1'
+$motionTgz = 'C:\path\hypermotion-0.6.4-test.1.tgz'
+$motionTest = Join-Path $env:LOCALAPPDATA 'HyperMotion-test\0.6.4-test.1'
 New-Item -ItemType Directory -Force "$motionTest\profile", "$motionTest\workspace" | Out-Null
 $env:CODEX_HOME = "$motionTest\profile"
-npx --yes --package "$motionTgz" -- openmotion setup --host codex --home "$motionTest\app" --data-dir "$motionTest\data" --skills-dir "$motionTest\workspace\.agents\skills"
+npx --yes --package "$motionTgz" -- hypermotion setup --host codex --home "$motionTest\app" --data-dir "$motionTest\data" --skills-dir "$motionTest\workspace\.agents\skills"
 if ($LASTEXITCODE -ne 0) { throw 'Motion setup failed' }
-npx --yes --package "$motionTgz" -- openmotion prepare --home "$motionTest\app"
+npx --yes --package "$motionTgz" -- hypermotion prepare --home "$motionTest\app"
 if ($LASTEXITCODE -ne 0) { throw 'Native preparation failed' }
 Set-Location "$motionTest\workspace"
 codex
@@ -87,7 +87,7 @@ New explicitly versioned test npm packages default to **DEV**; stable packages d
 npm run package:npm -- dist/npm-dev 0.6.4-test.1 --template-env=dev
 ```
 
-Use that tgz in the installation commands above, with an **independent Codex profile, home, data and Skills directory**. Explicit test/DEV builds are publishable under the candidate channel. Unversioned builds and channel/environment mismatches remain `private:true`. Public packaging exposes DEV routing configuration, not credentials or cached catalog contents; network access/authentication remains a service prerequisite. DEV setup defaults to `openmotion-dev` instead of `openmotion`; `prepare` uses the same environment-specific default. Explicit `--home` must be identical for setup and prepare. An existing installation refuses an implicit data-directory change or a dev/prod switch: use a different home rather than altering the old projects.
+Use that tgz in the installation commands above, with an **independent Codex profile, home, data and Skills directory**. Explicit test/DEV builds are publishable under the candidate channel. Unversioned builds and channel/environment mismatches remain `private:true`. Public packaging exposes DEV routing configuration, not credentials or cached catalog contents; network access/authentication remains a service prerequisite. DEV setup defaults to `hypermotion-dev` instead of `hypermotion`; `prepare` uses the same environment-specific default. Explicit `--home` must be identical for setup and prepare. An existing installation refuses an implicit data-directory change or a dev/prod switch: use a different home rather than altering the old projects.
 
 The environment is embedded in `shared/template-config.json`; the resulting `install.json.templateEnvironment` identifies the installation. Studio and MCP read the same source. [Template configuration](template-catalog.md#environment-and-build) explains the current Resource and catalog behavior. Saving a CMS draft does not publish it. Refresh the catalog, find the template ID and record its catalog/publication version; existing projects are independent copies and do not change when a template is republished.
 
@@ -103,10 +103,11 @@ There is no automatic fallback from prod to DEV and no `switch-env` CLI. This se
 | Claude Code | `claude mcp add-json -s user openmotion` | Flat entries under `${CLAUDE_CONFIG_DIR:-~/.claude}/skills` |
 | DeepSeek Harness | `dsh plugin --profile web add <managed bundle> --ignore-scripts` | Its dedicated bundle/provider Skill root |
 | WorkBuddy | Merge `mcpServers.openmotion` into its `mcp.json` | Flat entries under its configuration root |
+| HyperAgent | Merge `mcpServers.hypermotion` into `<data root>/mcp/servers.json` | Flat entries under `<data root>/skills` |
 
-Select `--host codex|claude|deepseek|workbuddy` for a registration adapter, or the current Agent's lowercase name for [any other local Agent](#other-local-agents). `--skills-dir` selects the Codex/Claude/WorkBuddy/other-Agent root; Harness uses its own provider. Executable overrides are `--codex`, `--claude`, `--dsh`; Harness also accepts `--profile`. Isolate host configuration with `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `DSH_HOME` or `WORKBUDDY_CONFIG_DIR`; `--home` controls the application installation, not the host profile.
+Select `--host codex|claude|deepseek|workbuddy|hyperagent` for a registration adapter, or the current Agent's lowercase name for [any other local Agent](#other-local-agents). `--skills-dir` selects the Codex/Claude/WorkBuddy/other-Agent root; Harness uses its own provider. HyperAgent uses its own global data root, defaulting to `%USERPROFILE%\.hyperagent` on Windows and `~/.hyperagent` on macOS. Pass `--hyperagent-data-dir DIR` when that root is customized. Executable overrides are `--codex`, `--claude`, `--dsh`; Harness also accepts `--profile`. Isolate host configuration with `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `DSH_HOME` or `WORKBUDDY_CONFIG_DIR`; `--home` controls the HyperMotion application installation, not the host data root.
 
-Use the same installation flow for every host: collect the platform and Node/npm facts once, select the current Agent, run its setup adapter, then verify actual host loading while video components prepare in the background. An explicit `--host` takes precedence over host context; do not choose a host merely because its CLI is installed. The CLI retains its Codex default for compatibility, so Agent-driven installs should always pass `--host`. Only ask for the missing host/profile when reliable context is unavailable. `openmotion --help`, `setup --help`, `prepare --help` and `--version` work without installing or modifying configuration.
+Use the same installation flow for every host: collect the platform and Node/npm facts once, select the current Agent, run its setup adapter, then verify actual host loading while video components prepare in the background. An explicit `--host` takes precedence over host context; do not choose a host merely because its CLI is installed. The CLI retains its Codex default for compatibility, so Agent-driven installs should always pass `--host`. Only ask for the missing host/profile when reliable context is unavailable. `hypermotion --help`, `setup --help`, `prepare --help` and `--version` work without installing or modifying configuration.
 
 For a non-Codex test, keep the isolated application/data paths from the examples above and change only the host-specific configuration:
 
@@ -121,7 +122,7 @@ Harness callers should pass the actual current profile from their host context, 
 
 After setup, use working native tools or the direct commands below to continue in the same chat. Refresh native discovery only when needed. Confirm all eleven public Tools and five Skills, and call `openmotion_get_project` to verify the expected data directory. Do not impose another host's restart or refresh procedure, or substitute an on-disk registration for host loading evidence.
 
-The internal ownership marker remains stable across the npm package rename so earlier local installations can be upgraded in place. An installation can serve multiple hosts using the same home/data. `install.json.hosts` retains each host. Skill documentation links are rewritten for flat layouts; Codex/Harness retain bundle-relative links. Re-run setup for each installed host when upgrading Skills. Unowned same-name MCP/Skills are refused. Unrelated settings/Skills and existing projects are retained. A registration failure before the profile changes restores the prior install state and Skills. If Harness has already switched to the new owned bundle, setup retains that bundle and its state even when registration or later onboarding reports an error; rerunning setup reconciles owned profile/state differences. Checked application caches remain available for retry.
+The installer migrates its managed-state marker from the prior OpenMotion identity when an existing installation is upgraded. An installation can serve multiple hosts using the same home/data. `install.json.hosts` retains each host. Skill documentation links are rewritten for flat layouts; Codex/Harness retain bundle-relative links. Re-run setup for each installed host when upgrading Skills. Unowned same-name MCP/Skills are refused. Unrelated settings/Skills and existing projects are retained. A registration failure before the profile changes restores the prior install state and Skills. If Harness has already switched to the new owned bundle, setup retains that bundle and its state even when registration or later onboarding reports an error; rerunning setup reconciles owned profile/state differences. Checked application caches remain available for retry.
 
 Compatible phase-one updates do not require closing existing MCP connections or stopping the same workspace's backend. Connections negotiate the API protocol and requested Tool, retaining running exports and completed results; see [shared editor recovery](shared-editor.md). The installer does not terminate existing processes. Incompatible protocols or internal legacy ABIs still require updating the connection and idle backend together. Refresh the host to discover new Tools or reload changed Skills; an already-closed transport needs host reconnection.
 
@@ -172,7 +173,7 @@ Explicit builds accept `MAJOR.MINOR.PATCH-test.N[.N]` or `MAJOR.MINOR.PATCH`. CI
 
 Source package manifests remain `private:true`. Only an explicit test/DEV or stable/prod build produces publishable tgz metadata. Test artifacts default to `candidate`; the manual publisher advances `test` after registry propagation and runs non-blocking Mac/Windows installation checks afterward. Stable artifacts default to `stage`; both matching prod installation checks must pass before `latest` advances. Local/default and channel/environment-mismatched artifacts remain private. No command here publishes or changes npm tags. See [test and stable acceptance](release-guide.md) for separate maintainer authorization and gates.
 
-After publication, the intended user entry is `npx --yes --package @openmotion/app@<exact-version> -- openmotion setup --host codex`, followed by native discovery or direct installed access in the same chat; `prepare` is optional when an explicit wait or retry is needed. `@test` and `@latest` select channels; acceptance always records the exact resolved version. Installing/running npx alone, publishing a new package or moving a tag does not update an existing managed app.
+After the new package is published, the intended user entry is `npx --yes --package hypermotion@<exact-version> -- hypermotion setup --host codex`, followed by native discovery or direct installed access in the same chat; `prepare` is optional when an explicit wait or retry is needed. `test` and `latest` select channels; acceptance always records the exact resolved version. Installing/running npx alone, publishing a new package or moving a tag does not update an existing managed app.
 
 Before upgrading, back up projects/configuration, run setup with the new exact tgz and the **same** home/data/Skills paths, then continue through native tools or direct access while preparation runs (or explicitly wait with prepare). Compatible phase-one connections and active exports can continue. Refresh host discovery for new Tools or Skills; reconnect a closed transport. For an incompatible protocol, finish active exports before updating only the owned connection and idle backend together. Do not terminate unrelated services. Older app directories may remain, but rollback requires a compatible old package and data; back up before an irreversible format change. There is no automatic update or arbitrary-version rollback promise.
 
@@ -251,7 +252,7 @@ Maintainers: see [manual candidate and test publication workflows](release-workf
 
 ## Managed recreation analysis
 
-Recreation measurement and registration use a private Python environment with the exact Python, NumPy and headless OpenCV versions and platform hashes in `scripts/runtime-lock.json`. First use of `skills/openmotion-recreate/scripts/vision-tools.mjs` prepares it in the installation cache. `openmotion prepare --home DIR` also prepares it explicitly. User-installed Python, pip and uv are unnecessary. Preparation downloads the locked archives once, installs only those local wheels without an index or dependency resolution, and publishes the environment atomically after checking imports and versions. Completed environments are reused across application versions sharing the same runtime identity.
+Recreation measurement and registration use a private Python environment with the exact Python, NumPy and headless OpenCV versions and platform hashes in `scripts/runtime-lock.json`. First use of `skills/openmotion-recreate/scripts/vision-tools.mjs` prepares it in the installation cache. `hypermotion prepare --home DIR` also prepares it explicitly. User-installed Python, pip and uv are unnecessary. Preparation downloads the locked archives once, installs only those local wheels without an index or dependency resolution, and publishes the environment atomically after checking imports and versions. Completed environments are reused across application versions sharing the same runtime identity.
 
 Complete platform ZIPs include the Python archive and both wheels in `runtime/vision-assets` for offline preparation. Lightweight npm installations need network access on first use. The vision tools support macOS 13+ arm64 and Windows 11+ x64. Host execution and network permissions still apply. Preparation failures report an error and can be retried with the same entry's `prepare` command. Project HTML/JavaScript and exported MP4s do not acquire a Python runtime dependency.
 

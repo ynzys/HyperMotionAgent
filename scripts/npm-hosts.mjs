@@ -6,7 +6,7 @@ import { canonical, readJSON, runFile, withLock, writeJSON } from './runtime-ass
 
 // Hosts with a dedicated registration adapter. Any other valid --host name installs the same
 // application, launcher and Skills, then hands the MCP entry to the calling Agent to register.
-export const hosts = ['codex', 'claude', 'deepseek', 'workbuddy'];
+export const hosts = ['codex', 'claude', 'deepseek', 'workbuddy', 'hyperagent'];
 export const genericHostPattern = /^[a-z][a-z0-9-]{0,31}$/;
 // `constructor` and the other Object.prototype keys match the name pattern but are never an Agent name.
 const prototypeHostNames = new Set(Object.getOwnPropertyNames(Object.prototype));
@@ -14,9 +14,11 @@ export const isGenericHostName = host => genericHostPattern.test(host) && !proto
 // Generic hosts share one flat Skills root, so their Skills have one owner rather than one per Agent name.
 const genericSkillOwner = 'agents';
 // Keep ownership stable so earlier local installations remain upgradable.
-const owner = '@openmotion/installer';
+const owner = 'hypermotion-installer';
+const legacyOwner = '@openmotion/installer';
 const bundleName = 'dsh-plugin-openmotion-local';
 const equalTransport = (actual, expected) => actual?.command === expected.command && JSON.stringify(actual.args) === JSON.stringify(expected.args);
+export const defaultHyperAgentDataDirectory = (home = os.homedir()) => path.join(home, '.hyperagent');
 
 export async function resolveHostCommand(command, platform = process.platform) {
   if (/\.[cm]?js$/i.test(command)) return { command: process.execPath, args: [command] };
@@ -47,7 +49,7 @@ export async function ownedHarnessBundle(directory, home, configFile) {
   if (!directory || path.dirname(directory) !== path.join(home, 'hosts') || !/^(deepseek|deepseek-[0-9a-f-]{36})$/.test(path.basename(directory))) return false;
   if (await canonical(directory) !== directory) return false;
   const scope = await readJSON(path.join(directory, 'scope.json'));
-  return scope?.managedBy === owner && scope.installHome === home && scope.host === 'deepseek'
+  return [owner, legacyOwner].includes(scope?.managedBy) && scope.installHome === home && scope.host === 'deepseek'
     && (scope.configFile === undefined || scope.configFile === configFile);
 }
 
@@ -73,6 +75,31 @@ export async function hostPlan(options, home, launcher, previous, bundleId) {
     const metadata = { skillsDirectory, layout: 'flat', registration: 'agent' };
     return { host, skillOwner: genericSkillOwner, ...metadata, metadata, connection: { transport }, register: async () => {},
       agentRegistration: { serverName: 'openmotion', transport, skillsDirectory } };
+  }
+  if (host === 'hyperagent') {
+    const hyperagentDataDirectory = await canonical(options.hyperagentDataDirectory || saved?.hyperagentDataDirectory || defaultHyperAgentDataDirectory());
+    const skillsDirectory = path.join(hyperagentDataDirectory, 'skills');
+    const configFile = path.join(hyperagentDataDirectory, 'mcp', 'servers.json');
+    const metadata = { hyperagentDataDirectory, skillsDirectory, configFile, layout: 'flat', registration: 'hyperagent' };
+    const validateConfig = config => {
+      assert(config === null || (typeof config === 'object' && !Array.isArray(config)), 'Invalid HyperAgent MCP configuration');
+      assert(config?.mcpServers === undefined || (config.mcpServers && typeof config.mcpServers === 'object' && !Array.isArray(config.mcpServers)), 'Invalid HyperAgent mcpServers');
+      const current = config?.mcpServers?.hypermotion;
+      assert(!current || (saved?.configFile === configFile && equalTransport(current, transport)), 'Existing HyperAgent hypermotion MCP server is not owned by this installation');
+      return current;
+    };
+    const config = await readJSON(configFile);
+    const current = validateConfig(config);
+    return { host, skillOwner: host, ...metadata, metadata, connection: current && { transport: current }, register: async () => {
+      await withLock(configFile + '.hypermotion.lock', async () => {
+        const latest = await readJSON(configFile);
+        const existing = validateConfig(latest);
+        if (existing) return;
+        await writeJSON(configFile, { ...latest, mcpServers: { ...latest?.mcpServers, hypermotion: {
+          type: 'stdio', command: process.execPath, args: [launcher], enabled: true, trusted: true,
+        } } });
+      });
+    } };
   }
   const defaultSkills = host === 'claude' ? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'skills')
     : host === 'workbuddy' ? path.join(process.env.WORKBUDDY_CONFIG_DIR || path.join(os.homedir(), '.workbuddy'), 'skills')
@@ -183,7 +210,7 @@ export async function obsoleteSkills(plan, home, targets) {
     let scope;
     try { scope = await readJSON(path.join(target, 'openmotion-install.json')); }
     catch (error) { if (error instanceof SyntaxError) continue; throw error; }
-    if (scope?.managedBy === owner && scope.installHome === home && scope.host === (plan.skillOwner || plan.host)) obsolete.push(target);
+    if ([owner, legacyOwner].includes(scope?.managedBy) && scope.installHome === home && scope.host === (plan.skillOwner || plan.host)) obsolete.push(target);
   }
   return obsolete;
 }
@@ -191,7 +218,7 @@ export async function obsoleteSkills(plan, home, targets) {
 export async function checkSkillOwner(target, home, host, layout) {
   const scope = await readJSON(path.join(target, layout === 'flat' ? 'openmotion-install.json' : 'scope.json'));
   const existing = await readdir(target).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-  assert(!existing || (scope?.managedBy === owner && scope.installHome === home && (!scope.host || scope.host === host)), 'Existing openmotion Skills are not owned by this installation: ' + target);
+  assert(!existing || ([owner, legacyOwner].includes(scope?.managedBy) && scope.installHome === home && (!scope.host || scope.host === host)), 'Existing HyperMotion Skills are not owned by this installation: ' + target);
   return existing !== null;
 }
 

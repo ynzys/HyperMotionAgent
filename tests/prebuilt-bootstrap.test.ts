@@ -29,9 +29,9 @@ fs.copyFileSync(process.env.OM_TEST_PAYLOAD,args[args.indexOf('-o')+1]);
 
 test('the prebuilt entry pins the npm version and forwards inline setup without a Git checkout', async t => {
   const { log, env } = await fixture(t);
-  const result = spawnSync('bash', [entry, '--package', '@openmotion/app@1.2.3', '--onboarding-output', '/chat/welcome.html'], { env, encoding: 'utf8' });
+  const result = spawnSync('bash', [entry, '--package', 'hypermotion@1.2.3', '--onboarding-output', '/chat/welcome.html'], { env, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(await readFile(log, 'utf8')), ['exec', '--yes', '--package', '@openmotion/app@1.2.3', '--', 'openmotion', 'setup', '--host', 'codex', '--onboarding-output', '/chat/welcome.html']);
+  assert.deepEqual(JSON.parse(await readFile(log, 'utf8')), ['exec', '--yes', '--package', 'hypermotion@1.2.3', '--', 'hypermotion', 'setup', '--host', 'codex', '--onboarding-output', '/chat/welcome.html']);
   assert.match(result.stdout, /download included/);
 });
 
@@ -46,7 +46,7 @@ test('URL candidates are verified before execution and only the owned download i
 
 test('floating versions and failed candidate hashes stop before executing any package', async t => {
   const { log, env, payload } = await fixture(t);
-  for (const spec of ['@openmotion/app@latest', '@openmotion/app@test', payload]) {
+  for (const spec of ['hypermotion@latest', 'hypermotion@test', payload]) {
     const result = spawnSync('bash', [entry, '--package', spec], { env: { ...env, OPENMOTION_INSTALLER_SHA256: '0'.repeat(64) }, encoding: 'utf8' });
     assert.notEqual(result.status, 0);
     await assert.rejects(access(log), { code: 'ENOENT' });

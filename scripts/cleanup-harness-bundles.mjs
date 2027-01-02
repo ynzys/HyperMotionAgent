@@ -10,7 +10,7 @@ export async function cleanupHarnessBundles(directory, confirmedStopped = false)
   const home = await canonical(directory);
   return withLock(path.join(home, 'install.lock'), async () => {
     const filename = path.join(home, 'install.json'), state = await readJSON(filename);
-    assert(state?.managedBy === '@openmotion/installer', 'Not a managed OpenMotion installation');
+    assert(['hypermotion-installer', '@openmotion/installer'].includes(state?.managedBy), 'Not a managed HyperMotion installation');
     const host = state.hosts?.deepseek;
     assert(host?.configFile && host.bundleDirectory, 'No managed Harness registration');
     const profile = await readJSON(host.configFile);

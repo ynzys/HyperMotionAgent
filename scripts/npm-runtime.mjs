@@ -6,9 +6,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { executable, extractArchive, nativeComponents, obtainAsset, readJSON, relativePath, runFile, withCacheLock, writeJSON, processAlive } from './runtime-assets.mjs';
 
-export function defaultInstallationHome(environment = 'prod') {
-  const base = process.platform === 'win32' ? process.env.LOCALAPPDATA || os.homedir() : path.join(os.homedir(), '.local/share');
-  return path.join(base, environment === 'dev' ? 'openmotion-dev' : 'openmotion');
+export function defaultInstallationHome(environment = 'prod', { platform = process.platform, localAppData = process.env.LOCALAPPDATA, home = os.homedir() } = {}) {
+  const base = platform === 'win32' ? localAppData || home : path.join(home, '.local/share');
+  return path.join(base, environment === 'dev' ? 'hypermotion-dev' : 'hypermotion');
 }
 
 export const nativeCacheDirectory = home => path.join(home, 'cache/native');
@@ -203,7 +203,7 @@ export async function requireNativeRuntime(root, capability) {
   const status = await nativeRuntimeStatus(root);
   if (!status.managed || status.capabilities[capability]) return;
   await startNativePreparation(root);
-  throw Object.assign(new Error('NATIVE_RUNTIME_NOT_READY: Video components are preparing or need retry. Continue editing; check Studio preparation status or run openmotion prepare for this installation, then retry this operation.'),
+  throw Object.assign(new Error('NATIVE_RUNTIME_NOT_READY: Video components are preparing or need retry. Continue editing; check Studio preparation status or run hypermotion prepare for this installation, then retry this operation.'),
     { code: 'NATIVE_RUNTIME_NOT_READY', details: status });
 }
 

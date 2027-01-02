@@ -15,17 +15,18 @@ import { checkTransport, redact } from './check-installed-mcp.mjs';
 import { exportDiagnostics, recordDiagnostic } from './diagnostics.mjs';
 
 // Keep ownership stable so earlier local installations remain upgradable.
-export const managedBy = '@openmotion/installer';
+export const managedBy = 'hypermotion-installer';
+const legacyManagedBy = '@openmotion/installer';
 const bundledManifest = fileURLToPath(new URL('../payload/release-npm.json', import.meta.url));
 const contains = (parent, child) => { const rel = path.relative(parent, child); return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
 const usage = `Usage:
-  openmotion setup --host <${hosts.join('|')}|AGENT> [options]
-  openmotion prepare [--home DIR]
-  openmotion diagnose --host <${hosts.join('|')}|AGENT> [--home DIR] [host options]
-  openmotion tools --host HOST [--home DIR]
-  openmotion call TOOL --args-file FILE.json --host HOST [--home DIR]
-  openmotion diagnostics [--home DIR] [--data-dir DIR] [--output FILE.zip]
-  openmotion --version
+  hypermotion setup --host <${hosts.join('|')}|AGENT> [options]
+  hypermotion prepare [--home DIR]
+  hypermotion diagnose --host <${hosts.join('|')}|AGENT> [--home DIR] [host options]
+  hypermotion tools --host HOST [--home DIR]
+  hypermotion call TOOL --args-file FILE.json --host HOST [--home DIR]
+  hypermotion diagnostics [--home DIR] [--data-dir DIR] [--output FILE.zip]
+  hypermotion --version
 
 Select the current Agent host explicitly; installed CLIs do not identify the current host.
 Setup options:
@@ -35,6 +36,7 @@ Setup options:
   --home DIR         Managed application home; reuse for prepare and upgrades
   --data-dir DIR     Project data outside application/cache directories
   --skills-dir DIR   Skills root for Codex, Claude Code, WorkBuddy or another Agent (default for other Agents: ~/.agents/skills)
+  --hyperagent-data-dir DIR  HyperAgent data root (default: ~/.hyperagent)
   --codex FILE       Codex executable or JavaScript CLI entry
   --claude FILE      Claude Code executable
   --dsh FILE         Harness executable (macOS Desktop CLI is detected automatically)
@@ -97,7 +99,7 @@ export async function setup(options) {
   await mkdir(home, { recursive: true });
   return withLock(path.join(home, 'install.lock'), async () => {
     const stateFile = path.join(home, 'install.json'), previous = await readJSON(stateFile);
-    assert(previous === null || previous.managedBy === managedBy, 'Installation directory belongs to another application');
+    assert(previous === null || [managedBy, legacyManagedBy].includes(previous.managedBy), 'Installation directory belongs to another application');
     assert(!previous || previous.dataDirectory === dataDirectory, 'This installation already uses another data directory; choose a separate --home');
     assert(!previous || (previous.templateEnvironment ?? 'prod') === templateEnvironment, 'This installation uses another template environment; choose a separate --home');
     const launcher = path.join(home, 'run-mcp.mjs');
@@ -220,6 +222,7 @@ export async function verifyBundledDependencies(directory, info) {
 export function directAccess(home, host, appRoot, options = {}) {
   const flags = ['--home', home, '--host', host];
   for (const key of ['codex', 'claude', 'dsh', 'profile']) if (options[key]) flags.push('--' + key, options[key]);
+  if (options.hyperagentDataDirectory) flags.push('--hyperagent-data-dir', options.hyperagentDataDirectory);
   const cli = path.join(appRoot, 'scripts/npm-installer.mjs');
   return { command: process.execPath, toolsArgs: [cli, 'tools', ...flags],
     ...(host === 'codex' && process.env.CODEX_HOME ? { environment: { CODEX_HOME: process.env.CODEX_HOME } } : {}),
@@ -232,7 +235,7 @@ async function installedConnection(options) {
   const environment = (await readJSON(bundledManifest))?.templateEnvironment;
   const home = await canonical(options.home || defaultHome(environment));
   const state = await readJSON(path.join(home, 'install.json'));
-  assert(state?.managedBy === managedBy, 'Run setup for the selected host and installation home first.');
+  assert([managedBy, legacyManagedBy].includes(state?.managedBy), 'Run hypermotion setup for the selected host and installation home first.');
   assert(Object.hasOwn(state.hosts ?? {}, host) || host === 'codex' && state.skillsDirectory, 'This installation is not registered for the selected host.');
   const saved = Object.hasOwn(state.hosts ?? {}, host) ? state.hosts[host] : undefined;
   try {
@@ -268,7 +271,7 @@ export async function diagnose(options) {
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    manifest: { type: 'string' }, home: { type: 'string' }, 'data-dir': { type: 'string' }, 'skills-dir': { type: 'string' }, host: { type: 'string' }, codex: { type: 'string' }, claude: { type: 'string' }, dsh: { type: 'string' }, profile: { type: 'string' },
+    manifest: { type: 'string' }, home: { type: 'string' }, 'data-dir': { type: 'string' }, 'skills-dir': { type: 'string' }, 'hyperagent-data-dir': { type: 'string' }, host: { type: 'string' }, codex: { type: 'string' }, claude: { type: 'string' }, dsh: { type: 'string' }, profile: { type: 'string' },
     help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' }, output: { type: 'string' }, 'args-file': { type: 'string' }, 'onboarding-output': { type: 'string' },
   } });
   if (values.help) { console.log(usage); return; }
@@ -277,7 +280,7 @@ async function main() {
   assert(positionals.length === (command === 'call' ? 2 : 1), usage);
   if (command === 'setup') {
     try {
-      console.log(JSON.stringify(await setup({ manifest: values.manifest, home: values.home, dataDirectory: values['data-dir'], skillsDirectory: values['skills-dir'], host: values.host, codex: values.codex, claude: values.claude, dsh: values.dsh, profile: values.profile, onboardingOutput: values['onboarding-output'] }), null, 2));
+      console.log(JSON.stringify(await setup({ manifest: values.manifest, home: values.home, dataDirectory: values['data-dir'], skillsDirectory: values['skills-dir'], hyperagentDataDirectory: values['hyperagent-data-dir'], host: values.host, codex: values.codex, claude: values.claude, dsh: values.dsh, profile: values.profile, onboardingOutput: values['onboarding-output'] }), null, 2));
     } catch (error) {
       const environment = (await readJSON(bundledManifest).catch(() => null))?.templateEnvironment;
       await recordDiagnostic(values.home || defaultHome(environment), { kind: 'installation_failed', message: error.message });
@@ -292,7 +295,7 @@ async function main() {
   } else if (command === 'prepare') {
     const environment = (await readJSON(bundledManifest))?.templateEnvironment;
     const state = await readJSON(path.join(values.home || defaultHome(environment), 'install.json'));
-    assert(state?.managedBy === managedBy, 'Run setup first');
+    assert([managedBy, legacyManagedBy].includes(state?.managedBy), 'Run hypermotion setup first');
     await ensureNativeRuntime(state.appRoot);
     const runtime = (await readJSON(path.join(state.appRoot, '.npm-install.json')))?.runtime;
     if (runtime?.vision) {
@@ -312,4 +315,4 @@ async function main() {
     console.log(JSON.stringify(await exportDiagnostics({ appRoot: state?.appRoot || fileURLToPath(new URL('../', import.meta.url)), installHome: home, dataDirectory, output: values.output }), null, 2));
   } else throw new Error('Supported commands: setup, prepare, tools, call, diagnose, diagnostics');
 }
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main().catch(error => { console.error(error.message + '\nRun openmotion --help for supported hosts and installation options.'); process.exitCode = 1; });
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main().catch(error => { console.error(error.message + '\nRun hypermotion --help for supported hosts and installation options.'); process.exitCode = 1; });
