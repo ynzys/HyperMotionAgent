@@ -18,6 +18,7 @@ export const localCompositionExample = JSON.stringify({
       { notes: ['F3', 'A3', 'C4', 'E4'], beats: 4 },
     ],
     melody: [{ note: 'E5', beats: 1, velocity: 0.65 }, { note: 'G5', beats: 1, velocity: 0.55 }, { note: 'A5', beats: 2, velocity: 0.6 }],
+    melodyInstrument: 'electric-piano', melodyGain: 0.65,
     instruments: [{ name: 'electric-piano', gain: 0.55 }, { name: 'soft-pad', gain: 0.25 }, { name: 'light-percussion', gain: 0.15 }],
     seed: 7,
   },
@@ -77,12 +78,21 @@ export function GenerationParameters({ model, draft, onChange }: { model: Model;
         {field.kind === 'text' && <label className="om-field"><input id={`generation-${field.key}`} aria-label={t(field.label)} value={String(value(field) ?? '')} onChange={e => set(field, e.target.value || undefined)} /></label>}
       </div>)}</div>
       <details className="om-creation-options"><summary className="om-nav-item"><RemixIcon name="code-s-slash-line" size={15} />{t('Advanced parameters')}<RemixIcon name="arrow-down-s-line" size={14} /></summary><p className="om-muted">{t(customComposition ? 'Custom composition JSON example. Edit tempo, chords, melody and instruments.' : 'Provider JSON. Quick controls override matching fields.')}</p>{customComposition && <details className="om-local-composition-help"><summary className="om-text-link"><RemixIcon name="question-line" size={14} />{t('Explain composition parameters')}</summary><dl>
+        <div><dt>{t('Start with the musical brief')}</dt><dd>{t('Choose a mood, use case, target duration and energy. For background music, keep the melody sparse, the rhythm steady and the accompaniment softer than the lead.')}</dd></div>
+        <div><dt>{t('Build a clear section')}</dt><dd>{t('The chord list repeats in order until the requested duration. A four-chord loop gives a stable section. Use two chords for a simpler bed, or eight for a longer harmonic arc.')}</dd></div>
+        <div><dt>{t('Keep chords connected')}</dt><dd>{t('Use nearby note registers from one chord to the next. Four-note voicings often sound full without crowding. Keep the lowest chord note around C3 to C4 for a light background texture.')}</dd></div>
+        <div><dt>{t('Shape the melody')}</dt><dd>{t('Use a small set of chord tones as anchors, then add nearby scale notes as passing motion. Mix short notes with a few longer notes, and avoid large jumps unless they mark a phrase. Melody events play consecutively, so use longer note values for a more spacious line.')}</dd></div>
+        <div><dt>{t('Choose a role for each instrument')}</dt><dd>{t('Use soft-pad for sustained harmony, electric-piano for warm chords or a gentle lead, pluck for clear rhythmic notes, flute for a singing lead, and light-percussion for a quiet pulse. The melody instrument is separate from chord instruments.')}</dd></div>
+        <div><dt>{t('Balance levels')}</dt><dd>{t('Start with chord instrument gains around 0.15 to 0.45 and melodyGain around 0.35 to 0.65. Lower overlapping parts first. velocity shapes individual melody notes, while gain controls the whole instrument part.')}</dd></div>
+        <div><dt>{t('Make a repeatable revision')}</dt><dd>{t('Keep the same seed while comparing one change at a time. First adjust tempo and chord lengths, then melody rhythm and notes, then instrument choice and gain.')}</dd></div>
         <div><dt><code>composition.tempo</code></dt><dd>{t('Tempo in beats per minute. Use a value from 50 to 160.')}</dd></div>
         <div><dt><code>composition.chords</code></dt><dd>{t('A list of chord events. Notes in each event sound together, and beats sets how long that chord lasts.')}</dd></div>
         <div><dt><code>composition.melody</code></dt><dd>{t('Optional list of single-note events. Each note uses beats for duration and velocity from 0 to 1 for loudness.')}</dd></div>
+        <div><dt><code>composition.melodyInstrument</code></dt><dd>{t('Choose electric-piano, soft-pad, pluck or flute for the melody. Defaults to flute.')}</dd></div>
+        <div><dt><code>composition.melodyGain</code></dt><dd>{t('Set melody loudness from 0 to 1. If omitted, the matching instrument gain is used when available, otherwise 0.75.')}</dd></div>
         <div><dt><code>composition.instruments</code></dt><dd>{t('Choose electric-piano, soft-pad, pluck, flute or light-percussion. Gain sets each instrument level from 0 to 1.')}</dd></div>
         <div><dt><code>composition.seed</code></dt><dd>{t('Optional non-negative whole number that keeps the generated variation repeatable.')}</dd></div>
-        <p className="om-muted">{t('Write notes as names such as C4 or as MIDI numbers from 0 to 127. Each chord can contain 1 to 8 notes.')}</p>
+        <div><dt>{t('Note and duration rules')}</dt><dd>{t('Write notes as names such as C4 or as MIDI numbers from 0 to 127. Each chord can contain 1 to 8 notes. Chord beats can be up to 16 and melody-note beats up to 4.')}</dd></div>
       </dl></details>}<label className="om-field"><textarea aria-label={t('Model parameters')} rows={customComposition ? 12 : 4} value={advancedValue} onChange={e => onChange({ ...draft, advanced: e.target.value })} /></label></details>
     </Popover>
     {count && <Popover side="top" align="end" aria-label={t('Output count')} trigger={<button className="om-nav-item"><RemixIcon name="stack-line" size={16} />×{label(count)}</button>}><label className="om-label">{t('Output count')}<div className="om-field"><input aria-label={t('Output count')} type="number" min={1} step={1} value={Number(value(count) ?? 1)} onChange={e => set(count, e.target.value === '' ? undefined : Number(e.target.value))} /></div></label></Popover>}

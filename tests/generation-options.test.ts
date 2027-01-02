@@ -26,6 +26,18 @@ test('exact endpoint schemas preserve provider types and never guess from a mode
   assert.equal(generationOptions(codex)?.delivery, 'prompt');
 });
 
+test('Edge TTS offers Chinese voices before English and validates synthesis controls', () => {
+  const edge = builtinModels.find(model => model.id === 'edge-tts:edge-speech')!;
+  const schema = generationOptions(edge)!;
+  const voice = schema.fields[0];
+  assert.equal(voice.key, 'voice');
+  assert.deepEqual(voice.choices?.slice(0, 2).map(option => option.value), ['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural']);
+  assert.equal(voice.choices?.[6].value, 'en-US-AriaNeural');
+  validateGenerationOptions(edge, { voice: 'zh-CN-XiaoxiaoNeural', rate: 1, pitch: 0 });
+  assert.throws(() => validateGenerationOptions(edge, { voice: 'unsupported-voice' }), /Invalid Speech voice/);
+  assert.throws(() => validateGenerationOptions(edge, { rate: 1.6 }), /Invalid Speech speed/);
+});
+
 test('discovery returns the same schema used to reject invalid submissions before queueing', () => fixture(async store => {
   const gateway = gatewayFor(store);
   await gateway.configureProvider('atlascloud', { apiKey: 'fixture-only' });

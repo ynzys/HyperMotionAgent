@@ -7,6 +7,7 @@ import { useMediaPopoverPosition } from './useMediaPopoverPosition';
 import { useArtifactViewActive } from './ArtifactViewState';
 import { requestedProject } from './workspaceRouting';
 import { emptyParameters, GenerationParameters, requestParameters, type ParameterDraft } from './GenerationParameters';
+import { edgeTtsEndpoint } from '../../../shared/generation-options';
 
 export function generationParameters(model: Model, ratio: string, duration: number, extra: Record<string, unknown>) {
   const [w, h] = ratio.split(':').map(Number);
@@ -89,13 +90,14 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
   const configuredDefault = editing ? choices.find(m => m.id === data?.status.routes[kind])?.id : data?.status.routes[kind];
   const model = selected ? choices.find(m => m.id === selected) : configuredDefault ? choices.find(m => m.id === configuredDefault) : choices.find(available);
   const localMusic = model?.provider === 'local-audio';
+  const edgeSpeech = model?.id === edgeTtsEndpoint;
   const supportsShape = model && (model.provider !== 'fal' || model.modelId.startsWith('fal-ai/flux/') || model.modelId === 'fal-ai/wan/v2.2-a14b/text-to-video');
   async function submit() {
     if (!model) return;
     setBusy(true); setError('');
     try {
       if (!Number.isFinite(start) || start < 0 || start > 36000 || !Number.isFinite(duration) || duration < 0.1 || duration > 600) throw new Error(t('Choose a start from 0–36000 seconds and a duration from 0.1–600 seconds'));
-      const extra = localMusic ? requestParameters(musicParameters) : JSON.parse(params);
+      const extra = localMusic || edgeSpeech ? requestParameters(musicParameters) : JSON.parse(params);
       if (!extra || Array.isArray(extra) || typeof extra !== 'object') throw new Error(t('Advanced parameters must be a JSON object'));
       const input = { modality: mediaKind, capability: kind, model: model.id, prompt, projectId, ...(editing ? { referenceAsset: request.selection!.path } : {}), parameters: generationParameters(model, ratio, duration, extra), usage: { ...request.usage, ...(request.target ? { compositionId: request.target.compositionId } : {}), ...(editing ? { elementId: request.selection!.elementId, property: 'src' } : {}) } };
       const hash = JSON.stringify({ ...input, count });
@@ -135,7 +137,9 @@ export function MediaGenerator({ request, onClose, onSettings }: { request: Medi
     </select></label>{mediaKind !== 'audio' && <label>{t('Shape')}<select disabled={!supportsShape} title={supportsShape ? undefined : t('Set model-specific options in advanced parameters')} value={ratio} onChange={event => setRatio(event.target.value)}><option>16:9</option><option>9:16</option><option>1:1</option><option>4:3</option><option>3:4</option></select></label>}
     <label>{t('How many')}<select value={count} onChange={event => setCount(Number(event.target.value))}>{[1, 2, 3, 4].map(n => <option key={n}>{n}</option>)}</select></label></div>
     <div className="motion-media-columns motion-media-placement"><label>{t('Start (seconds)')}<input type="number" disabled={editing} min={0} max={36000} step={0.1} value={start} onChange={event => setStart(Math.max(0, Number(event.target.value)))} /></label><label>{t(localMusic ? 'Placement duration (seconds)' : 'Duration (seconds)')}<input type="number" disabled={editing} min={0.1} max={600} step={0.1} value={duration} onChange={event => setDuration(Math.max(0.1, Number(event.target.value)))} /></label></div>
-    {localMusic && model ? <><p className="om-muted">{t('Preset composition uses one of the five styles. Custom composition uses the complete JSON example in Advanced parameters and does not need a preset style.')}</p><GenerationParameters model={model} draft={musicParameters} onChange={setMusicParameters} /></> : <details><summary>{t('Advanced parameters (JSON)')}</summary><textarea aria-label={t('Advanced parameters (JSON)')} value={params} rows={2} spellCheck={false} onChange={event => setParams(event.target.value)} /></details>}
+    {localMusic && model ? <><p className="om-muted">{t('Preset composition uses one of the five styles. Custom composition uses the complete JSON example in Advanced parameters and does not need a preset style.')}</p><GenerationParameters model={model} draft={musicParameters} onChange={setMusicParameters} /></>
+      : edgeSpeech && model ? <><p className="om-muted">{t('Edge TTS uses Microsoft’s online speech service. The text you enter is sent to that service for synthesis. No API key is required.')}</p><GenerationParameters model={model} draft={musicParameters} onChange={setMusicParameters} /></>
+        : <details><summary>{t('Advanced parameters (JSON)')}</summary><textarea aria-label={t('Advanced parameters (JSON)')} value={params} rows={2} spellCheck={false} onChange={event => setParams(event.target.value)} /></details>}
     {error && <p role="alert" className="motion-media-error">{t(error)}</p>}
     <footer><span className="motion-media-muted">{t(localMusic ? 'Generated offline. No API key required.' : model?.provider === 'codex' ? 'Uses your local Codex account' : 'Uses your provider account')}{request.target && ` · ${start.toFixed(1)}–${(start + duration).toFixed(1)}s`}</span><button className="motion-media-primary" disabled={busy || !prompt.trim() || !projectId || !model || !available(model)} onClick={() => void submit()}>{busy ? t('Working…') : t('Generate')}</button></footer>
     {data && (!model || !available(model)) && <button className="motion-media-connect" onClick={onSettings}>{t('Connect a provider to generate this media')}</button>}

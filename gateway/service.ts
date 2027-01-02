@@ -12,13 +12,14 @@ import { providerAdapters, waveSpeedModels } from './providers.ts';
 import { cloudModels } from './opendesign.ts';
 import { gatewayOrigin, ProviderConnections, providerTransport, type GatewayConfig } from './connections.ts';
 import { normalizeProviderTransport, withProviderTransport } from './provider-transport.ts';
-import { isGatewayProvider, isLocalMediaProvider, isMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
+import { isGatewayProvider, isLocalMediaProvider, isMediaProvider, isNoCredentialMediaProvider, registeredProvider } from '../shared/provider-registry.ts';
 import { compatibleProvider } from './compatible.ts';
 import { OpenDesignAccount } from './account.ts';
 import { AssetLibrary } from './asset-library.ts';
 import { requireLibraryMediaRuntime } from './asset-probe.ts';
 import { generationOptions, localMusicEndpoint, localMusicStyle, validateGenerationOptions } from '../shared/generation-options.ts';
 import { MAX_ASSET_BYTES } from '../shared/asset-limits.ts';
+import { renameWithRetry } from './atomic-file.ts';
 
 type Options = { fetcher?: Fetcher; detect?: () => Promise<Agent[]>; codex?: typeof generateCodexImage; download?: typeof downloadMedia; pollMs?: number };
 type SavedOutput = { path: string; mimeType: string; bytes: number; sha256: string };
@@ -33,7 +34,7 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
 async function atomic(file: string, value: unknown) {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = file + '.' + randomUUID() + '.tmp';
-  try { await writeFile(temp, JSON.stringify(value, null, 2), { mode: 0o600 }); await rename(temp, file); }
+  try { await writeFile(temp, JSON.stringify(value, null, 2), { mode: 0o600 }); await renameWithRetry(temp, file); }
   finally { await rm(temp, { force: true }); }
 }
 function providerId(value: unknown): asserts value is ProviderId {
@@ -188,6 +189,10 @@ export class ModelGateway {
       if (isLocalMediaProvider(id)) return {
         id, label: providerLabels[id], enabled, configured: true, available: enabled, credentialSource: 'none', verification: 'unverified',
         reason: enabled ? 'Ready without an API key' : 'Disabled',
+      };
+      if (isNoCredentialMediaProvider(id)) return {
+        id, label: providerLabels[id], enabled, configured: true, available: enabled, credentialSource: 'none', verification: 'unverified',
+        reason: enabled ? 'Uses the online Microsoft Edge Read Aloud speech service; no API key is required' : 'Disabled',
       };
       const credentials = await this.credential(id);
       const definition = registeredProvider(id)!;

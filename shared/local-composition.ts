@@ -1,5 +1,7 @@
 export const localCompositionInstruments = ['electric-piano', 'soft-pad', 'pluck', 'flute', 'light-percussion'] as const;
 export type LocalCompositionInstrument = typeof localCompositionInstruments[number];
+export const localCompositionMelodyInstruments = ['electric-piano', 'soft-pad', 'pluck', 'flute'] as const;
+export type LocalCompositionMelodyInstrument = typeof localCompositionMelodyInstruments[number];
 
 export type LocalCompositionNote = number | string;
 export type LocalCompositionChord = { notes: LocalCompositionNote[]; beats?: number };
@@ -8,6 +10,8 @@ export type LocalComposition = {
   tempo: number;
   chords: LocalCompositionChord[];
   melody?: LocalCompositionMelodyNote[];
+  melodyInstrument?: LocalCompositionMelodyInstrument;
+  melodyGain?: number;
   instruments?: { name: LocalCompositionInstrument; gain?: number }[];
   seed?: number;
 };
@@ -49,6 +53,16 @@ export function validateLocalComposition(value: unknown): LocalComposition {
       return { note: note.note as LocalCompositionNote, ...(note.beats === undefined ? {} : { beats: note.beats as number }), ...(note.velocity === undefined ? {} : { velocity: note.velocity as number }) };
     });
   }
+  let melodyInstrument: LocalCompositionMelodyInstrument | undefined;
+  if (composition.melodyInstrument !== undefined) {
+    if (!localCompositionMelodyInstruments.includes(composition.melodyInstrument as LocalCompositionMelodyInstrument)) throw new Error('composition.melodyInstrument is unsupported');
+    melodyInstrument = composition.melodyInstrument as LocalCompositionMelodyInstrument;
+  }
+  let melodyGain: number | undefined;
+  if (composition.melodyGain !== undefined) {
+    if (typeof composition.melodyGain !== 'number' || !Number.isFinite(composition.melodyGain) || composition.melodyGain < 0 || composition.melodyGain > 1) throw new Error('composition.melodyGain must be between 0 and 1');
+    melodyGain = composition.melodyGain;
+  }
   let instruments: LocalComposition['instruments'];
   if (composition.instruments !== undefined) {
     if (!Array.isArray(composition.instruments) || composition.instruments.length < 1 || composition.instruments.length > 5) throw new Error('composition.instruments must contain 1 to 5 instruments');
@@ -61,5 +75,5 @@ export function validateLocalComposition(value: unknown): LocalComposition {
     });
   }
   if (composition.seed !== undefined && (typeof composition.seed !== 'number' || !Number.isInteger(composition.seed) || composition.seed < 0 || composition.seed > 2 ** 31 - 1)) throw new Error('composition.seed must be a non-negative integer');
-  return { tempo: composition.tempo, chords, ...(melody ? { melody } : {}), ...(instruments ? { instruments } : {}), ...(composition.seed === undefined ? {} : { seed: composition.seed as number }) };
+  return { tempo: composition.tempo, chords, ...(melody ? { melody } : {}), ...(melodyInstrument ? { melodyInstrument } : {}), ...(melodyGain === undefined ? {} : { melodyGain }), ...(instruments ? { instruments } : {}), ...(composition.seed === undefined ? {} : { seed: composition.seed as number }) };
 }

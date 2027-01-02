@@ -237,6 +237,9 @@ export const providerIcons = Object.freeze({
   "local-audio": {
     "symbol": "music-2-line"
   },
+  "edge-tts": {
+    "symbol": "voiceprint-line"
+  },
   "codex": {
     "file": "providers/codex-color.svg"
   },

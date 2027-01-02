@@ -17,6 +17,7 @@ const media = {
   qwen: { label: 'Qwen Cloud', baseUrl: 'https://cn-beijing.maas.qwencloudapi.com', website: 'https://docs.qwencloud.com/api-reference/preparation/api-key', keyEnvironment: 'DASHSCOPE_API_KEY', defaultTransportMode: 'direct', baseUrlEditable: true },
   'minimax-media': { label: 'MiniMax Media', baseUrl: 'https://api.minimaxi.com', website: 'https://platform.minimaxi.com/user-center/basic-information/interface-key', keyEnvironment: 'MINIMAX_API_KEY', defaultTransportMode: 'direct', baseUrlEditable: true },
   'gemini-media': { label: 'Google Gemini Media', baseUrl: 'https://generativelanguage.googleapis.com', website: 'https://aistudio.google.com/app/apikey', keyEnvironment: 'GEMINI_API_KEY', defaultTransportMode: 'system' },
+  'edge-tts': { label: 'Microsoft Edge TTS', baseUrl: '', category: 'media', kinds: ['speech'] },
   opendesign: { label: 'OpenDesign Cloud', baseUrl: '', website: 'https://open-design.ai/cloud/dashboard', keyEnvironment: 'OPENDESIGN_API_KEY', originEnvironment: 'OPENDESIGN_MEDIA_ORIGIN', baseUrlEditable: true },
   wavespeed: { label: 'WaveSpeedAI', baseUrl: 'https://api.wavespeed.ai', website: 'https://wavespeed.ai/accesskey', keyEnvironment: 'WAVESPEED_API_KEY' },
   'local-audio': { label: 'Local Audio', baseUrl: '', category: 'local', kinds: ['music'] },
@@ -38,4 +39,5 @@ const byId = new Map(providerRegistry.map(provider => [provider.id, provider]));
 export function registeredProvider(id: string) { return byId.get(id); }
 export function isMediaProvider(id: string): id is MediaProviderId { return registeredProvider(id)?.integration === 'media'; }
 export function isLocalMediaProvider(id: string) { return isMediaProvider(id) && registeredProvider(id)?.category === 'local'; }
+export function isNoCredentialMediaProvider(id: string) { return isLocalMediaProvider(id) || id === 'edge-tts'; }
 export function isGatewayProvider(id: string) { const integration = registeredProvider(id)?.integration; return integration === 'media' || integration === 'agent'; }

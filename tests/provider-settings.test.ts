@@ -665,7 +665,7 @@ test('media setup discovery rechecks saved and removed keys without executing a 
   const inspect = () => mediaUse(store, { action: 'inspect' });
   const before = await inspect();
   assert.deepEqual(before.settingsHandoff, { tool: 'openmotion_open_preview', arguments: { target: 'providers' } });
-  assert.deepEqual(before.providers.filter(provider => provider.available).map(provider => provider.id), ['local-audio']);
+  assert.deepEqual(before.providers.filter(provider => provider.available).map(provider => provider.id), ['edge-tts', 'local-audio']);
   await gateway.configureProvider('atlascloud', { apiKey: 'synthetic-onboarding-key' });
   const saved = await inspect();
   assert.equal(saved.providers.find(provider => provider.id === 'atlascloud')?.available, true);

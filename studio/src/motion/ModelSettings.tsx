@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { transportModes, type TransportMode, type DirectoryModel, type ProviderConnection, type ProviderDirectory } from '../../../shared/provider-directory';
-import { isLocalMediaProvider, registeredProvider } from '../../../shared/provider-registry';
+import { isLocalMediaProvider, isNoCredentialMediaProvider, registeredProvider } from '../../../shared/provider-registry';
 import { useI18n } from '../i18n/I18n';
 import { RemixIcon } from '../icons/RemixIcons';
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../components/ui/Menu';
@@ -75,6 +75,7 @@ function ProviderDetail({ provider, data, openAccount, showToast, onRemoved }: {
   const [editing, setEditing] = useState<DirectoryModel | null>(null);
   const models = data.models.filter(model => model.provider === provider.id);
   const localMedia = isLocalMediaProvider(provider.id);
+  const noCredentialMedia = isNoCredentialMediaProvider(provider.id);
 
   const fixedOrigin = provider.baseUrlEditable === false;
   const savedMode = provider.transportMode ?? registeredProvider(provider.id)?.defaultTransportMode;
@@ -100,6 +101,7 @@ function ProviderDetail({ provider, data, openAccount, showToast, onRemoved }: {
     {provider.protocol === 'account' ? <div className="om-card om-account-callout"><RemixIcon name="account-circle-line" size={28} /><div><h2 className="om-subtitle">{t(provider.configured ? 'Your OpenDesign models, in OpenMotion' : 'One account. Your models, together.')}</h2><p className="om-muted">{t(provider.configured ? 'Account models and your own providers can be selected side by side.' : 'Sign in with OpenDesign to sync your models, subscription and usage.')}</p><button className="om-button" data-primary onClick={openAccount}>{t(provider.configured ? 'Manage account' : 'Sign in with OpenDesign')}</button></div></div>
       : provider.protocol === 'agent' ? <div className="om-card om-card-stack"><h2 className="om-subtitle">{t('Local Agent')}</h2><p className="om-muted">{t(provider.reason)}</p><p className="om-muted">{t('Uses your installed Agent and its own sign-in. No API key is copied.')}</p><button className="om-button" disabled={busy} onClick={() => void change(() => gatewayRequest(`settings/providers/${provider.id}/sync`, 'POST', {}), 'Agent status refreshed')}>{t('Refresh status')}</button></div>
       : localMedia ? <div className="om-card om-card-stack"><p className="om-muted">{t('Ambient Music generates instrumental WAV files offline using one of five OpenMusic composition presets and a requested duration. Each preset defines its tempo and arrangement.')}</p>{provider.docs && <a className="om-text-link" href={provider.docs} target="_blank" rel="noreferrer">{t('Usage guide')}<RemixIcon name="external-link-line" size={13} /></a>}</div>
+      : noCredentialMedia ? <div className="om-card om-card-stack"><p className="om-muted">{t('Edge TTS uses Microsoft’s online speech service. Entered text is sent to Microsoft for synthesis. No API key or endpoint settings are required.')}</p>{provider.docs && <a className="om-text-link" href={provider.docs} target="_blank" rel="noreferrer">{t('Usage guide')}<RemixIcon name="external-link-line" size={13} /></a>}</div>
       : provider.setupRequired ? <div className="om-card om-card-stack"><h2 className="om-subtitle">{t('Dedicated integration required')}</h2><p className="om-muted">{t(provider.reason)}</p>{provider.website && <a className="om-button" href={provider.website} target="_blank" rel="noreferrer">{t('Provider website')}<RemixIcon name="external-link-line" size={14} /></a>}</div>
       : <form className="om-provider-form" onSubmit={event => { event.preventDefault(); void change(async () => {
         await gatewayRequest(`settings/providers/${provider.id}`, 'PUT', { ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(!fixedOrigin ? { baseUrl: baseUrl.trim() } : {}), ...(provider.custom ? { label } : {}), ...transport }); setApiKey(''); setVisible(false);
@@ -119,7 +121,7 @@ function ProviderDetail({ provider, data, openAccount, showToast, onRemoved }: {
         </div>
       </form>}
     <section className="om-model-section" aria-label={t('Models')}>
-      <div className="om-settings-row"><h2 className="om-subtitle">{t('Models')} <span className="om-muted">{models.length}</span></h2>{!localMedia && <div className="om-settings-actions"><button className="om-button" disabled={busy || !provider.configured || provider.setupRequired} onClick={() => void change(() => gatewayRequest(`settings/providers/${provider.id}/sync`, 'POST', {}), 'Models synced')}><RemixIcon name="refresh-line" size={15} />{t(busy ? 'Working…' : 'Sync models')}</button>
+      <div className="om-settings-row"><h2 className="om-subtitle">{t('Models')} <span className="om-muted">{models.length}</span></h2>{!noCredentialMedia && <div className="om-settings-actions"><button className="om-button" disabled={busy || !provider.configured || provider.setupRequired} onClick={() => void change(() => gatewayRequest(`settings/providers/${provider.id}/sync`, 'POST', {}), 'Models synced')}><RemixIcon name="refresh-line" size={15} />{t(busy ? 'Working…' : 'Sync models')}</button>
         {!['agent', 'account'].includes(provider.protocol) && !provider.setupRequired && <button className="om-button" aria-label={t('Add model')} title={t('Add model')} onClick={() => setAddModel(true)}><RemixIcon name="add-line" size={17} /></button>}</div>}</div>
       <ModelCatalog models={models} render={model => <ModelRow key={model.id} model={model} provider={provider} selected={data.defaults[model.kind] === model.id} busy={busy} change={change} edit={() => setEditing(model)} />} />
     </section>

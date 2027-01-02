@@ -31,6 +31,7 @@ export const builtinModels: Model[] = [
   builtin('gemini-media', 'gemini-omni-1.2-flash', 'Gemini Omni 1.2 Flash', 'video', 'text-to-video'),
   builtin('gemini-media', 'lyria-4', 'Lyria 4', 'audio', 'text-to-audio'),
   builtin('gemini-media', 'gemini-3.8-flash-tts', 'Gemini 3.8 Flash TTS', 'audio', 'text-to-speech'),
+  { ...builtin('edge-tts', 'edge-speech', 'Edge Neural Speech', 'audio', 'text-to-speech'), description: 'Online speech synthesis using Microsoft Edge Read Aloud voices' },
   builtin('atlascloud', 'google/nano-banana-2/text-to-image', 'Nano Banana 2', 'image', 'text-to-image'),
   builtin('atlascloud', 'bytedance/seedance-2.0/text-to-video', 'Seedance 2.0', 'video', 'text-to-video'),
   builtin('atlascloud', 'suno/chirp-v4', 'Suno v4', 'audio', 'text-to-audio'),

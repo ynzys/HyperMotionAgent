@@ -29,6 +29,7 @@ export const workflowRegistry = {
       qwen: 'skills/openmotion-production/references/media-providers/qwen.md',
       'minimax-media': 'skills/openmotion-production/references/media-providers/minimax.md',
       'gemini-media': 'skills/openmotion-production/references/media-providers/gemini.md',
+      'edge-tts': 'skills/openmotion-production/references/media-providers/edge-tts.md',
       'local-audio': 'skills/openmotion-production/references/media-providers/local-audio.md',
       typography: 'skills/openmotion-production/references/typography.md',
       fonts: 'skills/openmotion-production/references/fonts.md',

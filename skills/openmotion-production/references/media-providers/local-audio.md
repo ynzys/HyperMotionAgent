@@ -12,6 +12,16 @@ Ambient Music (`ambient-music`) generates an instrumental arrangement from one o
 
 For `custom`, send a bounded composition object. It supports a tempo, chord events, optional melody events, and a limited set of built-in instruments. The adapter validates the object before starting the offline worker.
 
+## Practical composition workflow
+
+Start by deciding the scene, mood, target duration and energy. For unobtrusive background music, use a steady tempo, a short repeating chord cycle, a sparse melody and lower accompaniment levels. The chord list repeats in order until the requested duration. Two chords create a simple bed, four create a clear harmonic loop, and eight allow a longer harmonic arc.
+
+Connect chords with nearby note registers so the harmony moves smoothly. Four-note voicings are a useful starting point. For a light texture, keep the lowest chord note around C3–C4. Pick a few chord tones as melody anchors and connect them with nearby scale notes. Mix short and sustained notes, and reserve large melodic leaps for phrase emphasis. Melody events sound consecutively, so use longer `beats` values when you want a more spacious line. Rests are not currently represented in the melody schema.
+
+Give instruments distinct jobs. Use `soft-pad` for sustained harmony, `electric-piano` for warm chords or a gentle lead, `pluck` for clear rhythmic figures, `flute` for a singing lead, and `light-percussion` for a quiet pulse. `melodyInstrument` selects the sound for melody events independently of the chord arrangement. A practical first balance is chord `gain` values around 0.15–0.45 and `melodyGain` around 0.35–0.65. Reduce overlapping accompaniment before raising the lead. Melody `velocity` shapes individual notes; `melodyGain` sets the whole melody level.
+
+For repeatable revisions, keep `seed` unchanged and alter one category at a time. Tune tempo and chord lengths first, then melody rhythm and notes, then instrument choice and level. Generate and listen after each pass so a change in harmony does not get confused with a change in sound or balance.
+
 ```json
 {
   "composition_mode": "custom",
@@ -29,6 +39,8 @@ For `custom`, send a bounded composition object. It supports a tempo, chord even
       { "note": "G5", "beats": 1, "velocity": 0.55 },
       { "note": "A5", "beats": 2, "velocity": 0.6 }
     ],
+    "melodyInstrument": "electric-piano",
+    "melodyGain": 0.65,
     "instruments": [
       { "name": "electric-piano", "gain": 0.55 },
       { "name": "soft-pad", "gain": 0.25 },
@@ -49,6 +61,8 @@ Allowed instrument names are `electric-piano`, `soft-pad`, `pluck`, `flute` and 
 | `melody` | Optional ordered single-note events | Up to 256 events |
 | `melody[].beats` | Duration of that melody note | Greater than 0 and at most 4 beats. Defaults to 1 when omitted. |
 | `melody[].velocity` | Relative loudness of that note | 0–1. Defaults to 0.75 when omitted. |
+| `melodyInstrument` | Instrument used for single-note melody events | `electric-piano`, `soft-pad`, `pluck` or `flute`. Defaults to `flute`. |
+| `melodyGain` | Melody level. If omitted, uses the matching instrument gain when present in `instruments`, or 0.75 otherwise. | 0–1 |
 | `instruments` | Instruments included in the arrangement | 1–5 entries using the allowed names above |
 | `instruments[].gain` | Relative level of that instrument | 0–1. Defaults to 0.4 when omitted. |
 | `seed` | Controls repeatable synthesis variation | Non-negative integer |

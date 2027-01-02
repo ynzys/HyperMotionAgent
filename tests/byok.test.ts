@@ -3,6 +3,7 @@ import { mediaBytes } from './media-fixtures.ts';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { Readable } from 'node:stream';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fixture } from './fixtures.ts';
@@ -12,6 +13,7 @@ import { Phase1Service } from '../phase1.ts';
 import { pluginRoot } from '../hyperframes.ts';
 import { downloadMedia, providerOrigin } from '../gateway/network.ts';
 import { providerAdapters } from '../gateway/providers.ts';
+import { synthesizeEdgeSpeech } from '../gateway/edge-tts.ts';
 import { ProviderConnections } from '../gateway/connections.ts';
 import type { Fetcher } from '../gateway/network.ts';
 import { withProviderTransport } from '../gateway/provider-transport.ts';
@@ -39,7 +41,7 @@ test('public media tool reads guides, generates fal media once and binds job que
   const inspect = await api.call('openmotion_media_use', { action: 'inspect' });
   assert.deepEqual(inspect.providers.map((p: any) => [p.id, p.enabled]), [
     ['atlascloud', false], ['fal', true], ['volcengine', false], ['qwen', false],
-    ['minimax-media', false], ['gemini-media', false], ['opendesign', false], ['wavespeed', false], ['local-audio', true], ['account', false],
+    ['minimax-media', false], ['gemini-media', false], ['edge-tts', true], ['opendesign', false], ['wavespeed', false], ['local-audio', true], ['account', false],
   ]);
   assert.doesNotMatch(JSON.stringify(inspect), /test-fal-private/);
   const reference = await api.call('openmotion_media_use', { action: 'reference', provider: 'fal' });
@@ -143,28 +145,36 @@ test('Local Audio renders every built-in OpenMusic composition to stereo WAV', a
 });
 
 test('Local Audio renders a validated custom composition from structured parameters', async () => {
+  const parameters = {
+    composition_mode: 'custom',
+    duration: 12,
+    composition: {
+      tempo: 96,
+      chords: [
+        { notes: ['C4', 'E4', 'G4', 'B4'], beats: 4 },
+        { notes: ['F3', 'A3', 'C4', 'E4'], beats: 4 },
+      ],
+      melody: [{ note: 'E5', beats: 1, velocity: 0.6 }, { note: 'G5', beats: 1, velocity: 0.5 }],
+      melodyInstrument: 'pluck', melodyGain: 0.4,
+      instruments: [{ name: 'electric-piano', gain: 0.55 }, { name: 'soft-pad', gain: 0.25 }, { name: 'light-percussion', gain: 0.15 }],
+      seed: 7,
+    },
+  };
   const [audio] = await providerAdapters['local-audio'].generate({
     modality: 'audio',
     model: { modelId: 'ambient-music', mode: 'text-to-audio', defaults: {} },
-    parameters: {
-      composition_mode: 'custom',
-      duration: 12,
-      composition: {
-        tempo: 96,
-        chords: [
-          { notes: ['C4', 'E4', 'G4', 'B4'], beats: 4 },
-          { notes: ['F3', 'A3', 'C4', 'E4'], beats: 4 },
-        ],
-        melody: [{ note: 'E5', beats: 1, velocity: 0.6 }, { note: 'G5', beats: 1, velocity: 0.5 }],
-        instruments: [{ name: 'electric-piano', gain: 0.55 }, { name: 'soft-pad', gain: 0.25 }, { name: 'light-percussion', gain: 0.15 }],
-        seed: 7,
-      },
-    },
+    parameters,
+  } as any, { progress: async () => {}, signal: new AbortController().signal } as any);
+  const [mutedMelody] = await providerAdapters['local-audio'].generate({
+    modality: 'audio',
+    model: { modelId: 'ambient-music', mode: 'text-to-audio', defaults: {} },
+    parameters: { ...parameters, composition: { ...parameters.composition, melodyGain: 0 } },
   } as any, { progress: async () => {}, signal: new AbortController().signal } as any);
   assert.equal(audio.toString('ascii', 0, 4), 'RIFF');
   assert.equal(audio.readUInt32LE(24), 44_100);
   assert.equal(audio.readUInt16LE(22), 2);
   assert(audio.readUInt32LE(40) > 0);
+  assert.notDeepEqual(audio, mutedMelody);
 });
 
 test('Local Audio cancels its worker-thread render when the generation job is cancelled', async () => {
@@ -178,21 +188,72 @@ test('Local Audio cancels its worker-thread render when the generation job is ca
   await assert.rejects(generation, /render cancelled/);
 });
 
+test('Microsoft Edge TTS exposes Chinese and English voices first and streams online speech as MP3', () => fixture(async store => {
+  const gateway = gatewayFor(store);
+  gateway.options.detect = async () => [];
+  gateway.options.fetcher = async () => assert.fail('Edge TTS must use its speech WebSocket client, not media HTTP requests');
+  const directory = await providerDirectory(gateway);
+  const provider = directory.providers.find(item => item.id === 'edge-tts')!;
+  assert.equal(provider.available, true);
+  assert.equal(provider.configured, true);
+  assert.equal(provider.credentialSource, 'none');
+  assert.deepEqual(provider.kinds, ['speech']);
+  const model = (await gateway.listModels({ provider: 'edge-tts' })).models[0];
+  assert.equal(model.id, 'edge-tts:edge-speech');
+  assert.deepEqual(model.generationOptions?.fields[0].choices?.slice(0, 2).map(option => option.value), ['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural']);
+  assert.equal(model.generationOptions?.fields[0].choices?.[6].value, 'en-US-AriaNeural');
+  const guide = await service(store).call('openmotion_media_use', { action: 'reference', provider: 'edge-tts' });
+  assert.equal(guide.documentId, 'skills/openmotion-production/references/media-providers/edge-tts.md');
+  const expectedFiles = ['gateway/edge-tts.ts', guide.documentId];
+  assert.deepEqual(await distributionFiles('phase1', file => expectedFiles.includes(file)), expectedFiles.sort());
+
+  const stream = Readable.from([Buffer.from('edge-speech-mp3')]);
+  const calls: unknown[] = [];
+  const audio = await synthesizeEdgeSpeech({ prompt: 'Hello, world.', parameters: { voice: 'en-US-AriaNeural', rate: 1.1, pitch: 2 } } as any,
+    { signal: new AbortController().signal, progress: async phase => { calls.push(phase); } } as any,
+    (voice, rate, pitch) => { calls.push([voice, rate, pitch]); return { async *streamAudio(text: string) { calls.push(text); yield* stream; } } as any; });
+  assert.deepEqual(audio, Buffer.from('edge-speech-mp3'));
+  assert.deepEqual(calls[0], ['en-US-AriaNeural', '+10%', '+2Hz']);
+  assert.equal(calls[1], 'submitting');
+  assert.equal(calls[2], 'Hello, world.');
+}));
+
+test('Microsoft Edge TTS terminates its stream when a generation job is cancelled', async () => {
+  const controller = new AbortController();
+  let cancelCalled = false;
+  let rejectNext!: (error: Error) => void;
+  const generation = synthesizeEdgeSpeech({ prompt: 'Hello.', parameters: {} } as any,
+    { signal: controller.signal, progress: async () => {} } as any,
+    () => ({
+      async *streamAudio() {
+        await new Promise<never>((_resolve, reject) => { rejectNext = reject; });
+      },
+      cancel() {
+        cancelCalled = true;
+        rejectNext(new Error('WebSocket terminated'));
+      },
+    }));
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort(new Error('speech generation cancelled'));
+  await assert.rejects(generation, /speech generation cancelled/);
+  assert.equal(cancelCalled, true);
+});
+
 test('built-in media providers submit authenticated requests through their registered adapters', async () => {
   const cases = [
     { provider: 'volcengine', model: 'doubao-seedream-5-5-261028', modality: 'image', mode: 'text-to-image', path: '/api/v3/images/generations', origin: 'https://ark.example', auth: 'Bearer key' },
     { provider: 'volcengine', model: 'doubao-seedance-2-6-261215', modality: 'video', mode: 'text-to-video', path: '/api/v3/contents/generations/tasks', origin: 'https://ark.example', auth: 'Bearer key' },
     { provider: 'volcengine', model: 'doubao-seed-audio-1-5-261128', modality: 'audio', mode: 'text-to-speech', path: '/api/v3/contents/generations', origin: 'https://ark.example', auth: 'Bearer key' },
-    { provider: 'qwen', model: 'qwen-image-3.5', modality: 'image', mode: 'text-to-image', path: '/compatible-mode/v1/images/generations', origin: 'https://cn-beijing.maas.qwencloudapi.com', auth: 'Bearer key' },
+    { provider: 'qwen', model: 'qwen-image-3.5', modality: 'image', mode: 'text-to-image', path: '/compatible-mode/v1/images/generations', origin: 'https://cn-beijing.maas.qwencloudapi.com', auth: 'Bearer key', parameters: { model: 'wrong-model', prompt: 'wrong-prompt', response_format: 'b64_json' } },
     { provider: 'qwen', model: 'wan3.0-video', modality: 'video', mode: 'text-to-video', path: '/api/v1/services/aigc/video-generation/video-synthesis', origin: 'https://cn-beijing.maas.qwencloudapi.com', auth: 'Bearer key' },
     { provider: 'qwen', model: 'qwen-audio-3.1-tts-next', modality: 'audio', mode: 'text-to-audio', path: '/api/v1/services/audio/tts/SpeechSynthesizer', origin: 'https://cn-beijing.maas.qwencloudapi.com', auth: 'Bearer key' },
-    { provider: 'qwen', model: 'qwen-audio-3.1-tts-flash', modality: 'audio', mode: 'text-to-speech', path: '/api/v1/services/audio/tts/SpeechSynthesizer', origin: 'https://cn-beijing.maas.qwencloudapi.com', auth: 'Bearer key' },
-    { provider: 'minimax-media', model: 'MiniMax-H3-Image', modality: 'image', mode: 'text-to-image', path: '/v1/images/generations', origin: 'https://api.minimaxi.com', auth: 'Bearer key' },
+    { provider: 'qwen', model: 'qwen-audio-3.1-tts-flash', modality: 'audio', mode: 'text-to-speech', path: '/api/v1/services/audio/tts/SpeechSynthesizer', origin: 'https://cn-beijing.maas.qwencloudapi.com', auth: 'Bearer key', parameters: { text: 'wrong-prompt', voice: 'alternate-voice' } },
+    { provider: 'minimax-media', model: 'MiniMax-H3-Image', modality: 'image', mode: 'text-to-image', path: '/v1/images/generations', origin: 'https://api.minimaxi.com', auth: 'Bearer key', parameters: { model: 'wrong-model', prompt: 'wrong-prompt', response_format: 'b64_json' } },
     { provider: 'minimax-media', model: 'MiniMax-H3', modality: 'video', mode: 'text-to-video', path: '/v2/video_generation', origin: 'https://api.minimaxi.com', auth: 'Bearer key' },
-    { provider: 'minimax-media', model: 'music-3.0', modality: 'audio', mode: 'text-to-audio', path: '/v1/music_generation', origin: 'https://api.minimaxi.com', auth: 'Bearer key' },
-    { provider: 'minimax-media', model: 'speech-2.8-hd', modality: 'audio', mode: 'text-to-speech', path: '/v1/t2a_v2', origin: 'https://api.minimaxi.com', auth: 'Bearer key' },
-    { provider: 'gemini-media', model: 'gemini-3.1-flash-image', modality: 'image', mode: 'text-to-image', path: '/v1beta/interactions', origin: 'https://generativelanguage.googleapis.com', auth: null },
-    { provider: 'gemini-media', model: 'gemini-omni-1.2-flash', modality: 'video', mode: 'text-to-video', path: '/v1beta/interactions', origin: 'https://generativelanguage.googleapis.com', auth: null },
+    { provider: 'minimax-media', model: 'music-3.0', modality: 'audio', mode: 'text-to-audio', path: '/v1/music_generation', origin: 'https://api.minimaxi.com', auth: 'Bearer key', parameters: { model: 'wrong-model', prompt: 'wrong-prompt', output_format: 'url' } },
+    { provider: 'minimax-media', model: 'speech-2.8-hd', modality: 'audio', mode: 'text-to-speech', path: '/v1/t2a_v2', origin: 'https://api.minimaxi.com', auth: 'Bearer key', parameters: { model: 'wrong-model', text: 'wrong-prompt', output_format: 'url' } },
+    { provider: 'gemini-media', model: 'gemini-nano-banana-3', modality: 'image', mode: 'text-to-image', path: '/v1beta/interactions', origin: 'https://generativelanguage.googleapis.com', auth: null },
+    { provider: 'gemini-media', model: 'gemini-omni-1.2-flash', modality: 'video', mode: 'text-to-video', path: '/v1beta/interactions', origin: 'https://generativelanguage.googleapis.com', auth: null, parameters: { duration: 5 } },
     { provider: 'gemini-media', model: 'lyria-4', modality: 'audio', mode: 'text-to-audio', path: '/v1beta/interactions', origin: 'https://generativelanguage.googleapis.com', auth: null },
     { provider: 'gemini-media', model: 'gemini-3.8-flash-tts', modality: 'audio', mode: 'text-to-speech', path: '/v1beta/interactions', origin: 'https://generativelanguage.googleapis.com', auth: null },
   ] as const;
@@ -207,24 +268,37 @@ test('built-in media providers submit authenticated requests through their regis
       assert.equal(new URL(String(raw)).pathname, entry.path);
       if (entry.auth) assert.equal(new Headers(init.headers).get('Authorization'), entry.auth);
       else assert.equal(new Headers(init.headers).get('x-goog-api-key'), 'key');
-      assert.equal(JSON.parse(String(init.body)).model, entry.model);
+      const requestBody = JSON.parse(String(init.body));
+      assert.equal(requestBody.model, entry.model);
+      if (entry.provider === 'gemini-media' && entry.modality === 'video') {
+        assert.equal(requestBody.response_format.duration, '5s');
+        assert.deepEqual(requestBody.generation_config.video_config, { task: 'text_to_video' });
+      }
       if (entry.provider === 'minimax-media' && entry.modality === 'image') {
-        const body = JSON.parse(String(init.body));
+        const body = requestBody;
         assert.equal(body.prompt, 'A red cup');
         assert.equal(body.response_format, 'url');
         return Response.json({ data: [{ url: 'https://cdn.example/minimax-h3-image.png' }] });
+      }
+      if (entry.provider === 'qwen' && entry.modality === 'image') {
+        assert.equal(requestBody.prompt, 'A red cup');
+        assert.equal(requestBody.response_format, 'url');
       }
       if (entry.provider === 'qwen' && entry.modality === 'video') {
         assert.equal(new Headers(init.headers).get('X-DashScope-Async'), 'enable');
         const body = JSON.parse(String(init.body)); assert.equal(body.input.prompt, 'A red cup'); assert.deepEqual(body.parameters, {});
       }
-      if (entry.provider === 'qwen' && entry.modality === 'image') assert.equal(JSON.parse(String(init.body)).response_format, 'url');
-      if (entry.provider === 'qwen' && entry.mode === 'text-to-audio') assert.equal(JSON.parse(String(init.body)).input.text_prompt, 'A red cup');
+      if (entry.provider === 'qwen' && entry.mode === 'text-to-audio') assert.equal(requestBody.input.text_prompt, 'A red cup');
       if (entry.provider === 'qwen' && entry.mode === 'text-to-speech') {
-        const input = JSON.parse(String(init.body)).input;
-        assert.equal(input.text, 'A red cup'); assert.equal(input.voice, 'longanhuan_v3.1'); assert.equal(input.sample_rate, 24000);
+        const input = requestBody.input;
+        assert.equal(input.text, 'A red cup'); assert.equal(input.voice, 'alternate-voice'); assert.equal(input.sample_rate, 24000);
         return qwenSpeechResponse();
       }
+      if (entry.provider === 'minimax-media' && entry.modality === 'audio' && entry.mode === 'text-to-speech') {
+        assert.equal(requestBody.text, 'A red cup');
+        assert.equal(requestBody.output_format, 'hex');
+      }
+      if (entry.provider === 'minimax-media' && entry.modality === 'audio' && entry.mode === 'text-to-audio') assert.equal(requestBody.prompt, 'A red cup');
       if (entry.provider === 'volcengine' && entry.modality === 'audio') return Response.json({ id: 'audio-response', content: { audios: ['data:audio/mp3;base64,' + audio.toString('base64')] } });
       submitted = true;
       if (entry.modality === 'video' && entry.provider !== 'gemini-media') return Response.json({ task_id: 'remote' });
@@ -232,7 +306,7 @@ test('built-in media providers submit authenticated requests through their regis
     }) as Fetcher;
     const output = await providerAdapters[entry.provider].generate({
       id: 'job', model: { id: `${entry.provider}:${entry.model}`, provider: entry.provider, modelId: entry.model, label: entry.model,
-        modality: entry.modality, mode: entry.mode, source: 'builtin' }, modality: entry.modality, prompt: 'A red cup', parameters: {},
+        modality: entry.modality, mode: entry.mode, source: 'builtin' }, modality: entry.modality, prompt: 'A red cup', parameters: (entry as any).parameters ?? {},
       state: 'running', requestHash: 'hash', createdAt: 0, updatedAt: 0, phase: 'queued', assets: [],
     } as any, { key: 'key', baseUrl: entry.origin, fetcher, signal: new AbortController().signal, progress: async () => {} });
     assert.equal(output.length, 1);

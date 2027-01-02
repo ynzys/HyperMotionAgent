@@ -48,12 +48,19 @@ function renderComposition(composition, duration) {
     chordIndex += 1;
   }
   if (composition.melody?.length) {
+    const melodyInstrument = composition.melodyInstrument ?? 'flute';
+    const instrumentGain = composition.instruments?.find(instrument => instrument.name === melodyInstrument)?.gain;
+    const melodyGain = composition.melodyGain ?? instrumentGain ?? 0.75;
     let at = 0;
     for (const event of composition.melody) {
       if (at >= duration) break;
       const note = noteToNumber(event.note);
       const length = Math.min((event.beats ?? 1) * beat, duration - at);
-      studio.flute(at, length * 0.82, note, { gain: 0.055 * (event.velocity ?? 0.75), reverb: 0.2, midi: note });
+      const gain = 0.055 * (event.velocity ?? 0.75) * melodyGain / 0.75;
+      if (melodyInstrument === 'electric-piano') studio.electricPiano(at, length * 0.82, note, { gain, reverb: 0.16, midi: note });
+      if (melodyInstrument === 'soft-pad') studio.pad(at, length * 0.92, [midiToFreq(note)], { gain, reverb: 0.24, midis: [note] });
+      if (melodyInstrument === 'pluck') studio.pluck(at, length * 0.82, midiToFreq(note), { gain, reverb: 0.14, midi: note });
+      if (melodyInstrument === 'flute') studio.flute(at, length * 0.82, note, { gain, reverb: 0.2, midi: note });
       at += length;
     }
   }

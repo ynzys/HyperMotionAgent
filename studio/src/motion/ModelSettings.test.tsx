@@ -39,6 +39,18 @@ it('offers offline music as a default from the built-in Local Audio provider wit
   await act(async () => click('Use model'));
   expect(document.querySelector('[aria-label="Use Ambient Music as default"]')?.textContent).toBe('Default');
 });
+it('offers online Edge TTS speech without an API key, model sync or endpoint form', async () => {
+  const provider = { ...account, id: 'edge-tts', label: 'Microsoft Edge TTS', protocol: 'media', category: 'media', kinds: ['speech'], configured: true, enabled: true, available: true, credentialSource: 'none' };
+  const model = { id: 'edge-tts:edge-speech', provider: provider.id, modelId: 'edge-speech', label: 'Edge Neural Speech', kind: 'speech', modality: 'audio', enabled: true, source: 'builtin' };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ providers: [account, provider], models: [model], defaults: {} })));
+  await mount('edge-tts');
+  expect(document.querySelector('.om-provider-heading h1')?.textContent).toBe('Microsoft Edge TTS');
+  expect(document.querySelector('form')).toBeNull();
+  expect(document.querySelector('[aria-label="Microsoft Edge TTS API key"]')).toBeNull();
+  expect(document.body.textContent).toContain('Entered text is sent to Microsoft for synthesis.');
+  expect(document.body.textContent).toContain('Edge Neural Speech');
+  expect([...document.querySelectorAll('button')].some(button => button.textContent?.includes('Sync models'))).toBe(false);
+});
 it('hides text-only providers across search and direct links while preserving media and unclassified custom connections', async () => {
   const text = { ...account, id: 'text-only', label: 'Text only', protocol: 'openai', category: 'language', kinds: ['text'], configured: true, custom: false };
   const fetcher = vi.fn(async () => Response.json({ providers: [account, text,

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod } from 'node:fs/promises';
 import path from 'node:path';
-import { isGatewayProvider, isLocalMediaProvider, isMediaProvider, providerRegistry, registeredProvider } from '../shared/provider-registry.ts';
+import { isGatewayProvider, isLocalMediaProvider, isMediaProvider, isNoCredentialMediaProvider, providerRegistry, registeredProvider } from '../shared/provider-registry.ts';
 import { modelKinds, publicProviderConnection, type DirectoryModel, type ModelKind, type ModelMetadata, type ProviderConnection, type ProviderDefinition, type ProviderProtocol, type ProviderTransport } from '../shared/provider-directory.ts';
 import { modelMetadata } from './model-metadata.ts';
 import { modalities, type MediaCapability, type Model, type Modality, type ProviderState } from '../shared/gateway.ts';
@@ -64,7 +64,7 @@ export class ProviderConnections {
   async identity(id: string) { return (await this.config()).providers[id]?.revision; }
   async resolveCredential(id: string) {
     const definition = registeredProvider(id);
-    if (definition?.integration === 'account' || definition?.integration === 'agent' || isLocalMediaProvider(id)) return { key: '', source: 'none' as const };
+    if (definition?.integration === 'account' || definition?.integration === 'agent' || isNoCredentialMediaProvider(id)) return { key: '', source: 'none' as const };
     const saved = isGatewayProvider(id) ? (await this.gatewayKeys())[id] : (await this.keys())[id];
     const env = definition?.keyEnvironment ? process.env[definition.keyEnvironment] : undefined;
     return { key: saved || env || '', source: saved ? 'stored' as const : env ? 'environment' as const : 'none' as const };
@@ -132,7 +132,7 @@ export class ProviderConnections {
   }
   private async configureGateway(id: string, input: Record<string, unknown>) {
     const definition = registeredProvider(id)!;
-    if (isLocalMediaProvider(id) && (input.apiKey !== undefined || input.baseUrl !== undefined)) throw new Error('Local Audio does not accept an API key or base URL');
+    if (isNoCredentialMediaProvider(id) && (input.apiKey !== undefined || input.baseUrl !== undefined)) throw new Error(`${definition.label} does not accept an API key or base URL`);
     if (definition.integration === 'agent' && input.apiKey !== undefined) throw new Error('Codex uses its own local login; no API key is stored here');
     const baseUrl = input.baseUrl === undefined ? undefined : gatewayOrigin(id, input.baseUrl);
     if (baseUrl && !definition.baseUrlEditable) throw new Error('This provider uses its built-in API origin');

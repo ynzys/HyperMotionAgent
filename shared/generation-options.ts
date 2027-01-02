@@ -22,6 +22,21 @@ export const localMusicPresets = {
 export type LocalMusicStyle = keyof typeof localMusicPresets;
 export const localAudioDefaults = { style: 'galactic', duration: 30 } as const;
 export const localMusicEndpoint = 'local-audio:ambient-music';
+export const edgeTtsEndpoint = 'edge-tts:edge-speech';
+export const edgeTtsVoices = [
+  { value: 'zh-CN-XiaoxiaoNeural', label: 'Chinese · Xiaoxiao (female)' },
+  { value: 'zh-CN-YunxiNeural', label: 'Chinese · Yunxi (male)' },
+  { value: 'zh-CN-YunjianNeural', label: 'Chinese · Yunjian (male)' },
+  { value: 'zh-CN-XiaoyiNeural', label: 'Chinese · Xiaoyi (female)' },
+  { value: 'zh-CN-XiaohanNeural', label: 'Chinese · Xiaohan (female)' },
+  { value: 'zh-CN-YunyangNeural', label: 'Chinese · Yunyang (male)' },
+  { value: 'en-US-AriaNeural', label: 'English · Aria (female)' },
+  { value: 'en-US-JennyNeural', label: 'English · Jenny (female)' },
+  { value: 'en-US-GuyNeural', label: 'English · Guy (male)' },
+  { value: 'en-US-DavisNeural', label: 'English · Davis (male)' },
+  { value: 'en-US-AndrewNeural', label: 'English · Andrew (male)' },
+  { value: 'en-US-AvaNeural', label: 'English · Ava (female)' },
+] as const;
 const previousStyles = new Map<string, LocalMusicStyle>([
   ['opening-launch', 'galactic'], ['tech-pulse', 'galactic'], ['product-walkthrough', 'bound-soul'],
   ['data-flow', 'galactic'], ['watershed-light', 'symphony'], ['precision-manufacturing', 'galactic'],
@@ -49,6 +64,11 @@ export function generationOptions(model: Model): GenerationOptions | undefined {
     { ...choice('style', 'Music style', [], localAudioDefaults.style), choices: Object.entries(localMusicPresets)
       .map(([value, preset]) => ({ value, label: preset.label })) },
     number('duration', 'Duration (seconds)', localAudioDefaults.duration, 5, 120, 0.1),
+  ];
+  if (endpoint === edgeTtsEndpoint && model.modality === 'audio' && model.mode === 'text-to-speech') fields = [
+    { ...choice('voice', 'Speech voice', [], 'zh-CN-XiaoxiaoNeural'), choices: edgeTtsVoices.map(voice => ({ value: voice.value, label: voice.label })) },
+    number('rate', 'Speech speed', 1, 0.5, 1.5, 0.1),
+    number('pitch', 'Speech pitch (Hz)', 0, -50, 50, 1),
   ];
   if (endpoint === 'atlascloud:google/nano-banana-2/text-to-image' && model.modality === 'image') fields = [
     choice('aspect_ratio', 'Aspect ratio', ['1:1', '3:2', '2:3', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'], undefined, 'ratio'),

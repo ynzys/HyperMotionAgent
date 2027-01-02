@@ -48,6 +48,7 @@ Read only the selected provider's document for model queries, request templates,
 - [Qwen Cloud](media-providers/qwen.md)
 - [MiniMax Media](media-providers/minimax.md)
 - [Google Gemini Media](media-providers/gemini.md)
+- [Microsoft Edge TTS](media-providers/edge-tts.md)
 - [Local Audio](media-providers/local-audio.md)
 - [OpenDesign account](media-providers/account.md)
 - [Registered compatible APIs](media-providers/compatible.md)

@@ -5,6 +5,7 @@ import { normalizeModels } from './catalog.ts';
 import { opendesign } from './opendesign.ts';
 import { geminiMedia, minimaxMedia, qwenMedia, volcengineMedia } from './native-media-providers.ts';
 import { localAudio } from './local-audio.ts';
+import { edgeTts } from './edge-tts.ts';
 import { registeredProvider, type MediaProviderId } from '../shared/provider-registry.ts';
 
 const atlasOrigin = registeredProvider('atlascloud')!.baseUrl;
@@ -115,5 +116,5 @@ const fal: ProviderAdapter = {
 export const providerAdapters: Record<MediaProviderId, ProviderAdapter> = {
   atlascloud: atlas, fal, opendesign, wavespeed,
   volcengine: volcengineMedia, qwen: qwenMedia, 'minimax-media': minimaxMedia, 'gemini-media': geminiMedia,
-  'local-audio': localAudio,
+  'local-audio': localAudio, 'edge-tts': edgeTts,
 };

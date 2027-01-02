@@ -173,12 +173,12 @@ const qwenMedia: ProviderAdapter = {
     if (job.modality === 'image') {
       await context.progress('submitting');
       const result = await longJson(context, context.baseUrl, '/compatible-mode/v1/images/generations',
-        { model: job.model.modelId, prompt: job.prompt, response_format: 'url', ...options }, 'bearer', 600_000);
+        { ...options, model: job.model.modelId, prompt: job.prompt, response_format: 'url' }, 'bearer', 600_000);
       return requireOutputs(result, 'image');
     }
     if (job.modality === 'audio') {
       if (job.model.mode === 'text-to-speech') {
-        const input = { text: job.prompt, voice: options.voice ?? 'longanhuan_v3.1', format: options.format ?? 'wav', sample_rate: options.sample_rate ?? 24000, ...options };
+        const input = { ...options, voice: options.voice ?? 'longanhuan_v3.1', format: options.format ?? 'wav', sample_rate: options.sample_rate ?? 24000, text: job.prompt };
         return [await qwenSpeech(context, { model: job.model.modelId, input })];
       }
       await context.progress('submitting');
@@ -212,14 +212,15 @@ const minimaxMedia: ProviderAdapter = {
       await context.progress('submitting');
       const path = job.model.modelId.startsWith('MiniMax-H3-Image') ? '/v1/images/generations' : '/v1/image_generation';
       const result = await longJson(context, context.baseUrl, path,
-        { model: job.model.modelId, prompt: job.prompt, response_format: 'url', ...options }, 'bearer', 600_000);
+        { ...options, model: job.model.modelId, prompt: job.prompt, response_format: 'url' }, 'bearer', 600_000);
       return requireOutputs(result, 'image');
     }
     if (job.modality === 'audio' && job.model.mode === 'text-to-speech') {
       await context.progress('submitting');
       const result = await longJson(context, context.baseUrl, '/v1/t2a_v2', {
-        model: job.model.modelId, text: job.prompt, voice_setting: options.voice_setting ?? { voice_id: options.voice_id ?? 'English_expressive_narrator', speed: options.speed ?? 1 },
-        audio_setting: options.audio_setting ?? { format: 'mp3', sample_rate: 32000, bitrate: 128000, channel: 1 }, output_format: 'hex', ...options,
+        ...options, model: job.model.modelId, text: job.prompt,
+        voice_setting: options.voice_setting ?? { voice_id: options.voice_id ?? 'English_expressive_narrator', speed: options.speed ?? 1 },
+        audio_setting: options.audio_setting ?? { format: 'mp3', sample_rate: 32000, bitrate: 128000, channel: 1 }, output_format: 'hex',
       }, 'bearer', 120_000);
       const encoded = firstString(result.data?.audio, result.audio, result.output?.audio);
       if (encoded && /^[A-Fa-f0-9]+$/.test(encoded) && encoded.length % 2 === 0) return [Buffer.from(encoded, 'hex')];
@@ -228,7 +229,7 @@ const minimaxMedia: ProviderAdapter = {
     if (job.modality === 'audio') {
       await context.progress('submitting');
       const result = await longJson(context, context.baseUrl, '/v1/music_generation', {
-        model: job.model.modelId, prompt: job.prompt, output_format: 'hex', is_instrumental: options.is_instrumental ?? true, ...options,
+        ...options, model: job.model.modelId, prompt: job.prompt, output_format: 'hex', is_instrumental: options.is_instrumental ?? true,
       }, 'bearer', 600_000);
       const encoded = firstString(result.data?.audio);
       if (encoded && /^[A-Fa-f0-9]+$/.test(encoded) && encoded.length % 2 === 0) return [Buffer.from(encoded, 'hex')];
@@ -275,13 +276,13 @@ const geminiMedia: ProviderAdapter = {
   async generate(job, context) {
     const options = parameters(job);
     if (job.modality === 'video' || job.modality === 'audio' && job.model.mode === 'text-to-audio') {
-      const videoConfig = job.modality === 'video' ? { task: 'text_to_video', aspect_ratio: options.aspect_ratio ?? '16:9', duration: options.duration ?? 8, resolution: options.resolution ?? '720p' } : undefined;
-      const generationConfig = job.modality === 'video' ? { video_config: videoConfig } : undefined;
+      const videoConfig = job.modality === 'video' ? { task: 'text_to_video' } : undefined;
       const responseFormat = job.modality === 'video'
-        ? { type: 'video', aspect_ratio: options.aspect_ratio ?? '16:9', resolution: options.resolution ?? '720p' }
+        ? { type: 'video', aspect_ratio: options.aspect_ratio ?? '16:9', duration: `${options.duration ?? 8}s`, resolution: options.resolution ?? '720p' }
         : undefined;
       const result = await longJson(context, context.baseUrl, '/v1beta/interactions', {
         model: job.model.modelId, input: job.prompt, ...(responseFormat ? { response_format: responseFormat } : {}),
+        ...(videoConfig ? { generation_config: { video_config: videoConfig } } : {}),
       }, 'google', 600_000);
       return geminiParts(result, job.modality);
     }
