@@ -6,7 +6,7 @@ import { AssetsPage } from './AssetsPage';
 import { assetRequest } from './assetClient';
 import type { LibraryAsset } from '../../../shared/asset-library';
 
-vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string, values?: { count: number }) => text.replace('{count}', String(values?.count)), formatDate: () => 'Nov 15' }) }));
+vi.mock('../i18n/I18n', () => ({ useI18n: () => ({ t: (text: string, values?: Record<string, string | number>) => text.replace(/\{([^}]+)\}/g, (_match, key: string) => String(values?.[key] ?? `{${key}}`)), formatDate: () => 'Nov 15' }) }));
 vi.mock('./ResizablePane', () => ({ ResizablePane: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('./AssetComposer', () => ({ AssetComposer: ({ onReference }: { onReference: () => void }) => <button onClick={onReference}>References</button> }));
 vi.mock('./AssetTaskHistory', () => ({ AssetTaskMenu: () => null }));
@@ -40,6 +40,7 @@ beforeEach(() => {
       if (pendingRead) { const current = pendingRead; pendingRead = undefined; return current.promise; }
       return { asset: structuredClone(records.get(String(args.assetId))!) };
     }
+    if (args.action === 'delete') { records.delete(String(args.assetId)); return { id: args.assetId }; }
     if (args.action === 'update') {
       if (pendingWrite) { const current = pendingWrite; pendingWrite = undefined; await current.promise; }
       const asset = structuredClone(records.get(String(args.assetId))!);
@@ -210,6 +211,29 @@ it('restores from Trash without switching the filmstrip into the active library'
   await click('All assets');
   expect(container.querySelector('[aria-label="Picture A"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="Picture B"]')).not.toBeNull();
+});
+
+it('selects the current page and applies bulk trash and permanent delete', async () => {
+  await render();
+  await click('Select Picture A');
+  await click('Select Picture B');
+  expect(container.textContent).toContain('2 selected');
+  await click('Move selected to trash');
+  expect(records.get('A')?.trashedAt).toBeDefined();
+  expect(records.get('B')?.trashedAt).toBeDefined();
+  await click('Trash');
+  await click('Select page');
+  await click('Delete selected permanently');
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await click('Delete permanently');
+  expect(records.size).toBe(0);
+});
+
+it('restores the entire selected trash page', async () => {
+  records.get('A')!.trashedAt = 10; records.get('B')!.trashedAt = 10;
+  await render(); await click('Trash'); await click('Select page'); await click('Restore selected');
+  expect(records.get('A')?.trashedAt).toBeUndefined();
+  expect(records.get('B')?.trashedAt).toBeUndefined();
 });
 
 it('keeps Undo accessible inside the reference modal and refreshes both asset browsers', async () => {

@@ -58,12 +58,30 @@ test('immutable upload versions, content-based receipts, filters and reversible 
   await assert.rejects(library.resolve({ assetId: a.id, versionId: a.currentVersionId }), /UNAVAILABLE/);
   await library.update(a.id, { trashed: false, currentVersionId: a.currentVersionId });
   assert.equal((await new AssetLibrary(store).get(a.id)).versions.length, 2);
-  assert.equal((await stat(old.filename)).mode & 0o777, 0o600);
+  const oldFileStat = await stat(old.filename);
+  if (process.platform === 'win32') assert.ok(oldFileStat.isFile());
+  else assert.equal(oldFileStat.mode & 0o777, 0o600);
   await assert.rejects(library.get('../outside'), /NOT_FOUND/);
   await symlink(first, path.join(store.directory, 'linked.png'));
   await assert.rejects(library.importFile(path.join(store.directory, 'linked.png'), { requestId: 'link', name: 'link' }));
   await writeFile(path.join(store.directory, 'fake.png'), '<script>bad</script>');
   await assert.rejects(library.importFile(path.join(store.directory, 'fake.png'), { requestId: 'fake', name: 'fake' }), /not readable/);
+}, false));
+
+test('permanent asset deletion requires trash and preserves assets referenced by another version', () => fixture(async store => {
+  const library = new AssetLibrary(store), source = await image(store.directory);
+  const target = await library.importFile(source, { requestId: 'delete-target', name: 'Target' });
+  await assert.rejects(library.delete(target.id), /Move the asset to trash/);
+  const prepared = await library.prepare(source);
+  const reference = await library.addLocked(prepared, { name: 'Reference', version: { source: 'upload', references: [{ assetId: target.id, versionId: target.currentVersionId }] } });
+  await library.update(target.id, { trashed: true });
+  await assert.rejects(library.delete(target.id), /ASSET_IN_USE/);
+  await library.update(reference.id, { trashed: true });
+  await assert.rejects(library.delete(target.id), /ASSET_IN_USE/);
+  await library.delete(reference.id);
+  await library.delete(target.id);
+  await assert.rejects(library.get(target.id), /ASSET_NOT_FOUND/);
+  await assert.rejects(library.get(reference.id), /ASSET_NOT_FOUND/);
 }, false));
 
 test('workspace generation keeps job identity and pinned references without requiring a project', () => fixture(async store => {

@@ -15,6 +15,7 @@ export async function assetOperation(store: WorkspaceStore, args: any, importPro
     return { asset, ...(args.versionId ? { version: (await library.resolve({ assetId: args.assetId, versionId: args.versionId }, true)).version } : {}) };
   }
   if (args.action === 'update') return { asset: await library.update(args.assetId, args.changes) };
+  if (args.action === 'delete') return library.delete(args.assetId);
   if (args.action === 'import') {
     await requireNativeRuntime(pluginRoot, 'media');
     return { asset: await library.importFile(args.sourcePath, { requestId: args.requestId, name: args.name || path.basename(args.sourcePath), assetId: args.assetId, parentVersionId: args.parentVersionId }) };

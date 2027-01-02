@@ -25,13 +25,13 @@ test('preferred and compatible asset tools are discover save recovery and retain
   assert.equal(phase1TransportTool({ mcp: phase1McpCapabilities }, 'openmotion_assets_use'), 'openmotion_assets_use');
   assert.equal(phase1TransportTool({ mcp: { protocol: 1, tools: ['openmotion_assets', 'motion_assets'] } }, 'openmotion_assets_use'), undefined);
   const compatible = phase1Tools.find(tool => tool.name === 'openmotion_assets')!;
-  assert.equal(compatible.inputSchema.properties.action.enum.length, 10);
+  assert.equal(compatible.inputSchema.properties.action.enum.length, 11);
   assert.ok(!('timestamps' in compatible.inputSchema.properties));
   for (const name of ['openmotion_assets_use']) {
     const tool = phase1Tools.find(tool => tool.name === name);
     assert.ok(tool, name);
     assert.equal(tool.annotations.readOnlyHint, false);
-    assert.equal(tool.inputSchema.properties.action.enum.length, 11);
+    assert.equal(tool.inputSchema.properties.action.enum.length, 12);
     assert.throws(() => validateInput(tool.inputSchema, { action: 'read', assetId: crypto.randomUUID() }), /INVALID_ARGUMENT/);
     assert.throws(() => validateInput(tool.inputSchema, { action: 'read', assetId: crypto.randomUUID(), versionId: crypto.randomUUID(), timestamps: [Infinity] }), /INVALID_ARGUMENT/);
     assert.throws(() => validateInput(tool.inputSchema, { action: 'read', assetId: crypto.randomUUID(), versionId: crypto.randomUUID(), timestamps: [0, 1, 2, 3, 4] }), /INVALID_ARGUMENT/);
@@ -39,8 +39,18 @@ test('preferred and compatible asset tools are discover save recovery and retain
     assert.throws(() => validateInput(tool.inputSchema, { action: 'retry_save', jobId: crypto.randomUUID() }), /INVALID_ARGUMENT/);
     assert.throws(() => validateInput(tool.inputSchema, { action: 'retry_save', requestId: 'save-only' }), /INVALID_ARGUMENT/);
     validateInput(tool.inputSchema, { action: 'retry_save', jobId: crypto.randomUUID(), requestId: 'save-only' });
+    assert.throws(() => validateInput(tool.inputSchema, { action: 'delete' }), /INVALID_ARGUMENT/);
+    validateInput(tool.inputSchema, { action: 'delete', assetId: crypto.randomUUID() });
   }
 });
+
+test('permanent delete is exposed through both public asset tools and requires trash', () => fixture(async store => {
+  const api = service(store), library = new AssetLibrary(store), asset = await library.importFile(await image(store.directory, 'red'), { requestId: 'delete-public', name: 'Delete me' });
+  await assert.rejects(api.call('openmotion_assets_use', { action: 'delete', assetId: asset.id }), /Move the asset to trash/);
+  await api.call('openmotion_assets', { action: 'update', assetId: asset.id, changes: { trashed: true } });
+  await api.call('openmotion_assets_use', { action: 'delete', assetId: asset.id });
+  await assert.rejects(library.get(asset.id), /ASSET_NOT_FOUND/);
+}, false));
 
 test('both names share upload receipts and read the exact immutable version without changing the library', () => fixture(async store => {
   const api = service(store), library = new AssetLibrary(store);
@@ -75,7 +85,7 @@ test('both names share upload receipts and read the exact immutable version with
   await assert.rejects(api.call('openmotion_assets_use', args));
 }, false));
 
-test('preferred tool keeps all nine operations on the existing jobs, receipts and project import authority', () => fixture(async store => {
+test('preferred tool keeps asset actions on the existing jobs, receipts and project import authority', () => fixture(async store => {
   const api = service(store), gateway = gatewayFor(store);
   gateway.options.detect = async () => [{ id: 'codex', label: 'Codex', installed: true, authenticated: true, imageGeneration: true, available: true, reason: 'fixture' }];
   let calls = 0;

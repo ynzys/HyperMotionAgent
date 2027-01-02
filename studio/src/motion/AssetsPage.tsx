@@ -14,6 +14,7 @@ import { AssetComposer, type AssetDraft } from './AssetComposer';
 import { assetRequest, uploadLibraryAsset } from './assetClient';
 import { AssetDetailWorkspace } from './AssetDetailWorkspace';
 import { ResizablePane } from './ResizablePane';
+import { SettingsDialog } from './settingsPrimitives';
 import type { MediaCapability } from '../../../shared/gateway';
 import './assets.css';
 export function AssetsPage({ active }: { active: boolean }) {
@@ -27,6 +28,8 @@ export function AssetsPage({ active }: { active: boolean }) {
   const selectedAsset = useRef<LibraryAsset | undefined>(undefined), assetReadRequest = useRef(0);
   const pendingWrites = useRef(new Set<string>()), [updatingAssets, setUpdatingAssets] = useState<Set<string>>(new Set());
   const browser = useAssetBrowser({ kind, revision, active });
+  const [bulkSelection, setBulkSelection] = useState<Set<string>>(() => new Set()), [bulkBusy, setBulkBusy] = useState(false), [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  useEffect(() => { setBulkSelection(new Set()); }, [kind, browser.query, browser.source, browser.sort, browser.page]);
   const gallery = useRef<HTMLElement>(null), galleryScroll = useRef<{ top: number; key: string } | undefined>(undefined);
   useLayoutEffect(() => {
     if (selected || !gallery.current || !browser.data || !galleryScroll.current) return;
@@ -130,6 +133,25 @@ export function AssetsPage({ active }: { active: boolean }) {
       else toast.showToast(t(changes.trashed === false ? 'Asset restored' : 'Saved'), 'info');
     } catch (error) { onError((error as Error).message); }
   };
+  const performBulkAction = async (action: 'trash' | 'restore' | 'delete') => {
+    if (bulkBusy || !bulkSelection.size) return;
+    const ids = [...bulkSelection]; setBulkBusy(true); let completed = 0; const failures: string[] = [];
+    try {
+      for (const assetId of ids) {
+        try {
+          if (action === 'delete') await assetRequest({ action: 'delete', assetId });
+          else await assetRequest({ action: 'update', assetId, changes: { trashed: action === 'trash' } });
+          completed++;
+        } catch (error) { failures.push(`${assetId}: ${(error as Error).message}`); }
+      }
+      const failed = new Set(failures.map(value => value.slice(0, value.indexOf(':'))));
+      setBulkSelection(current => new Set([...current].filter(id => failed.has(id))));
+      refresh();
+      if (completed) toast.showToast(t(action === 'trash' ? 'Moved {count} assets to trash' : action === 'restore' ? 'Restored {count} assets' : 'Deleted {count} assets permanently', { count: completed }), 'info');
+      if (failures.length) onError(`${t('Some assets could not be changed: {count}', { count: failures.length })} · ${failures[0].slice(failures[0].indexOf(':') + 1).trim()}`);
+      setConfirmBulkDelete(false);
+    } finally { setBulkBusy(false); }
+  };
   const cancelJob = (job: GenerationJob) => { void assetRequest({ action: 'cancel', jobId: job.id }).then(() => setHistoryRetry(value => value + 1)).catch(error => onError(error.message)); };
   const retrySave = async (job: GenerationJob) => {
     try {
@@ -207,10 +229,11 @@ export function AssetsPage({ active }: { active: boolean }) {
       <header className="om-assets-heading"><div><h2 className="om-title">{t(kind === 'trash' ? 'Trash' : assetKinds.find(k => k.id === kind)!.label)}</h2><p className="om-muted">{t('One library for every creation.')}</p></div><div className="om-asset-actions">{taskMenu}<button className="om-button" disabled={uploading} onClick={() => upload.current?.click()}><RemixIcon name="upload-2-line" size={16} />{t(uploading ? 'Uploading…' : 'Upload')}</button><button className="om-button" data-primary onClick={create}><RemixIcon name="add-line" size={16} />{t('AI Create')}</button></div></header>
       <div className="om-asset-mobile-types"><Select label={t('Asset types')} value={kind} onCommit={v => setKind(v as AssetKind)} options={[...assetKinds, { id: 'trash', label: 'Trash' }].map(item => ({ value: item.id, label: t(item.label) }))} /></div>
 
-      <AssetBrowserContent browser={browser} onOpen={open} onCreate={capability => { const modality = capability === 'music' || capability === 'speech' ? 'audio' : capability; startDraft({ modality, capability, prompt: '', references: [] }); }} />
+      <AssetBrowserContent browser={browser} onOpen={open} selection={bulkSelection} onToggleSelection={assetId => setBulkSelection(current => { const next = new Set(current); next.has(assetId) ? next.delete(assetId) : next.add(assetId); return next; })} onSelectPage={ids => setBulkSelection(new Set(ids))} onBulkAction={action => { if (action === 'delete') setConfirmBulkDelete(true); else void performBulkAction(action); }} onCreate={capability => { const modality = capability === 'music' || capability === 'speech' ? 'audio' : capability; startDraft({ modality, capability, prompt: '', references: [] }); }} />
     </main>
     {creating && <ResizablePane className="om-creator-pane" storageKey="motion-assets-creator-width" initial={460} min={340} max={800} edge="left" label={t('Resize creator')}>{composer}</ResizablePane>}
     </>}
+    {confirmBulkDelete && <SettingsDialog title={t('Delete selected permanently')} onClose={() => { if (!bulkBusy) setConfirmBulkDelete(false); }}><div className="om-asset-delete-confirm"><p>{t('Permanently delete {count} selected assets? This cannot be undone.', { count: bulkSelection.size })}</p><div className="om-asset-actions"><button className="om-button" disabled={bulkBusy} onClick={() => setConfirmBulkDelete(false)}>{t('Cancel')}</button><button className="om-button" disabled={bulkBusy} aria-busy={bulkBusy} onClick={() => void performBulkAction('delete')}>{t(bulkBusy ? 'Deleting…' : 'Delete permanently')}</button></div></div></SettingsDialog>}
     <input ref={upload} type="file" multiple accept="image/*,video/*,audio/*" hidden onChange={e => { void importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
     <input ref={replace} type="file" accept={`${selected?.modality ?? 'image'}/*`} hidden onChange={e => { void importFiles(Array.from(e.target.files ?? []), true); e.target.value = ''; }} />
     {active && picking && <AssetPicker revision={revision} onClose={() => setPicking(false)} onPick={(reference, asset) => { const items = mode === 'agent' ? agentReferences : draft.references;

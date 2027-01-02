@@ -50,20 +50,23 @@ export function useAssetBrowser({ kind, revision = 0, active = true }: { kind: A
   }, [active, kind, query, source, sort, page, revision, retry, requestKey]);
   return { kind, query, setQuery, source, setSource, sort, setSort, data, stale, loading: loading || (stale && !error), error, page, setPage, retry: () => setRetry(v => v + 1) };
 }
-type BrowserActions = { onOpen: (asset: LibraryAsset) => void; onCreate?: (kind: MediaCapability) => void; compact?: boolean; selectedId?: string };
+type BrowserActions = { onOpen: (asset: LibraryAsset) => void; onCreate?: (kind: MediaCapability) => void; compact?: boolean; selectedId?: string; selection?: Set<string>; onToggleSelection?: (assetId: string) => void; onSelectPage?: (assetIds: string[]) => void; onBulkAction?: (action: 'trash' | 'restore' | 'delete') => void };
 export function AssetBrowser({ kind, revision, active, ...actions }: BrowserActions & { kind: AssetKind; revision?: number; active?: boolean }) {
   const browser = useAssetBrowser({ kind, revision, active });
   return <AssetBrowserContent browser={browser} {...actions} />;
 }
-export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false, selectedId }: BrowserActions & { browser: ReturnType<typeof useAssetBrowser> }) {
+export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false, selectedId, ...actions }: BrowserActions & { browser: ReturnType<typeof useAssetBrowser> }) {
   const { t } = useI18n();
   const { kind, query, setQuery, source, setSource, sort, setSort, data, stale, loading, error, page, setPage, retry } = browser;
+  const selection = actions.selection, selectable = !compact && Boolean(selection && actions.onToggleSelection && actions.onSelectPage) && Boolean(data?.assets.length);
+  const pageIds = data?.assets.map(asset => asset.id) ?? [], allSelected = Boolean(pageIds.length && pageIds.every(id => selection?.has(id)));
   return <section data-compact={compact} aria-label={t('Asset library')}>
     <div className="om-asset-filters om-control-row">
       <label className="om-field om-asset-search"><RemixIcon name="search-line" size={16} /><input type="search" aria-label={t('Search assets')} placeholder={t('Search assets...')} value={query} onChange={e => setQuery(e.target.value)} maxLength={200} /></label>
       {!compact && <><Select label={t('Source')} value={source} onCommit={setSource} options={[{ value: 'all', label: t('All sources') }, { value: 'generated', label: t('Your creations') }, { value: 'upload', label: t('Uploads') }]} />
       <Select label={t('Sort')} value={sort} onCommit={setSort} options={[{ value: 'newest', label: t('Newest first') }, { value: 'oldest', label: t('Oldest first') }, { value: 'name', label: t('Name') }]} /></>}
       {(query || source !== 'all') && <button className="om-nav-item" onClick={() => { setQuery(''); setSource('all'); }}>{t('Clear filters')}</button>}
+      {selectable && <div className="om-asset-selection-actions"><button type="button" className="om-nav-item" role="checkbox" aria-checked={allSelected} disabled={loading || stale} onClick={() => actions.onSelectPage!(allSelected ? [] : pageIds)}><RemixIcon name={allSelected ? 'checkbox-circle-fill' : 'checkbox-blank-line'} size={16} />{t(allSelected ? 'Clear page selection' : 'Select page')}</button>{selection!.size > 0 && <><span className="om-muted">{t('{count} selected', { count: selection!.size })}</span><button type="button" className="om-button" disabled={loading || stale} onClick={() => actions.onBulkAction?.(kind === 'trash' ? 'restore' : 'trash')}>{t(kind === 'trash' ? 'Restore selected' : 'Move selected to trash')}</button>{kind === 'trash' && <button type="button" className="om-button" onClick={() => actions.onBulkAction?.('delete')} disabled={loading || stale}>{t('Delete selected permanently')}</button>}</>}</div>}
     </div>
     <div className="om-asset-results" aria-busy={loading} inert={stale && !error}>
       {error ? <div className="om-empty"><RemixIcon name="error-warning-line" size={32} /><p>{t('Could not load assets')}</p><button className="om-button" onClick={retry}>{t('Retry')}</button></div>
@@ -72,7 +75,7 @@ export function AssetBrowserContent({ browser, onOpen, onCreate, compact = false
         : !data?.assets.length ? <div className="om-empty om-asset-empty"><RemixIcon name={kind === 'trash' ? 'delete-bin-line' : 'image-line'} size={40} /><h2 className="om-subtitle">{t(query || source !== 'all' ? 'No matching assets' : kind === 'trash' ? 'Trash is empty' : 'Your next idea starts here')}</h2><p className="om-muted">{t(kind === 'trash' ? 'Assets moved to trash can be restored.' : 'Upload your own media or create an image, video or audio asset.')}</p></div>
         : <><p className="om-muted">{t('{count} assets', { count: data.total })}</p><div className="om-asset-grid">{data.assets.map(asset => <div key={asset.id} className="om-asset-tile om-card"><button className="om-nav-item om-asset-open" onClick={() => onOpen(asset)} aria-label={asset.name} aria-current={selectedId === asset.id ? 'true' : undefined}>
           <AssetPreview asset={asset} /><span className="om-asset-tile-caption"><strong>{asset.name}</strong><span className="om-muted">{t(assetVersion(asset)?.source === 'upload' ? 'Uploaded' : 'Generated')} · V{asset.versions.findIndex(v => v.id === asset.currentVersionId) + 1}</span></span>
-        </button></div>)}</div>{(page > 0 || data.nextOffset !== null) && <div className="om-asset-pagination"><button className="om-button" disabled={!page || loading} onClick={() => setPage(v => v - 1)}>{t('Previous')}</button><span className="om-muted">{page + 1}</span><button className="om-button" disabled={data.nextOffset === null || loading} onClick={() => setPage(v => v + 1)}>{t('Next')}</button></div>}</>}
+        </button>{selectable && <button type="button" className="om-button om-icon-button om-asset-select" role="checkbox" aria-checked={selection!.has(asset.id)} aria-label={t(selection!.has(asset.id) ? 'Deselect {name}' : 'Select {name}', { name: asset.name })} title={t(selection!.has(asset.id) ? 'Deselect {name}' : 'Select {name}', { name: asset.name })} onClick={() => actions.onToggleSelection!(asset.id)}><RemixIcon name={selection!.has(asset.id) ? 'checkbox-circle-fill' : 'checkbox-blank-line'} size={18} /></button>}</div>)}</div>{(page > 0 || data.nextOffset !== null) && <div className="om-asset-pagination"><button className="om-button" disabled={!page || loading} onClick={() => setPage(v => v - 1)}>{t('Previous')}</button><span className="om-muted">{page + 1}</span><button className="om-button" disabled={data.nextOffset === null || loading} onClick={() => setPage(v => v + 1)}>{t('Next')}</button></div>}</>}
     </div>
   </section>;
 }

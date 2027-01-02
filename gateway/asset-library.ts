@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
@@ -81,6 +81,7 @@ export class AssetLibrary {
   async prepare(sourcePath: string) {
     const staging = await this.file(`staging/${randomUUID()}`);
     await mkdir(path.dirname(staging), { recursive: true, mode: 0o700 });
+    if (!(await lstat(sourcePath)).isFile()) throw new Error('Asset must be a regular file');
     const source = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const info = await source.stat();
@@ -156,6 +157,32 @@ export class AssetLibrary {
         asset.currentVersionId = input.currentVersionId;
       }
       asset.updatedAt = Date.now(); await atomicAssetJson(await this.file(`records/${id}.json`), asset); return asset;
+    });
+  }
+  async delete(id: string) {
+    return this.store.lock(async () => {
+      const asset = await this.get(id);
+      if (!asset.trashedAt) throw new Error('Move the asset to trash before deleting it permanently');
+      const names = await readdir(await this.file('records')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
+      for (const name of names.filter(name => name.endsWith('.json') && name !== `${id}.json` && libraryId(name.slice(0, -5)))) {
+        const other = JSON.parse(await readFile(await this.file(`records/${name}`), 'utf8')) as LibraryAsset;
+        if (other.versions.some(version => version.references.some(reference => reference.assetId === id))) throw new Error('ASSET_IN_USE');
+      }
+      const jobDirectory = path.join(this.store.directory, 'model-gateway', 'jobs');
+      const jobNames = await readdir(jobDirectory).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
+      for (const name of jobNames.filter(name => name.endsWith('.json'))) {
+        const job = JSON.parse(await readFile(path.join(jobDirectory, name), 'utf8')) as { library?: { assetId?: string }; state?: string; savePending?: boolean };
+        if (job.library?.assetId === id && (job.state === 'queued' || job.state === 'running' || job.savePending)) throw new Error('ASSET_BUSY');
+      }
+      const requestDirectory = await this.file('requests');
+      const requestNames = await readdir(requestDirectory).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; });
+      for (const name of requestNames.filter(name => name.endsWith('.json'))) {
+        const receipt = JSON.parse(await readFile(await this.file(`requests/${name}`), 'utf8')) as { assetId?: string };
+        if (receipt.assetId === id) await rm(await this.file(`requests/${name}`), { force: true });
+      }
+      await rm(await this.file(`records/${id}.json`), { force: true });
+      await rm(await this.file(`files/${id}`), { recursive: true, force: true });
+      return { id };
     });
   }
 }
